@@ -64,9 +64,16 @@ async function runGenerateContent(params: {
 
     if (!res.ok) {
       const errBody = await res.text().catch(() => '');
+      let cleanMsg = '';
+      try {
+        const parsedErr = JSON.parse(errBody) as { error?: { message?: string } };
+        cleanMsg = parsedErr.error?.message ?? '';
+      } catch {
+        cleanMsg = errBody;
+      }
       throw new Error(
-        `Google OAuth Gemini request failed (${res.status}). ${
-          errBody.slice(0, 140) || 'Try adding an optional Gemini API key in Settings.'
+        `Google OAuth Gemini request failed (${res.status}): ${
+          cleanMsg || 'Enable Gemini API in your Google Cloud project or add an optional API key in Settings.'
         }`,
       );
     }

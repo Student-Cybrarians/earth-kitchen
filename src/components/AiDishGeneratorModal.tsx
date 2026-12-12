@@ -198,7 +198,21 @@ export function AiDishGeneratorModal({
             </div>
           )}
 
-          {error && <p className="text-xs text-rose-400">{error}</p>}
+          {error && (
+            <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200 space-y-2">
+              <p className="break-words">{error}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenSettings();
+                }}
+                className="rounded-lg bg-stone-800 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-stone-700 cursor-pointer"
+              >
+                Open Account / API Key Settings
+              </button>
+            </div>
+          )}
 
           <div className="flex justify-end gap-2 pt-2">
             <button
