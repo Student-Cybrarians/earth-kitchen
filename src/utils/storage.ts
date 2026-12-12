@@ -1,0 +1,133 @@
+import type { AuthPreference, GoogleAuthSession } from '../types/auth';
+import type { Dish, GroceryItem, MacroMode, SpiceLevel } from '../types/culinary';
+
+const KEYS = {
+  apiKey: 'ek_gemini_api_key',
+  googleClientId: 'ek_google_oauth_client_id',
+  googleSession: 'ek_google_auth_session',
+  authPref: 'ek_auth_preference',
+  textModel: 'ek_gemini_text_model',
+  liveModel: 'ek_gemini_live_model',
+  savedDishes: 'ek_saved_dishes',
+  favorites: 'ek_favorite_ids',
+  grocery: 'ek_grocery_list',
+  macroMode: 'ek_macro_mode',
+  spiceLevel: 'ek_spice_level',
+  notes: 'ek_dish_notes',
+  autoCheckUpdates: 'ek_auto_check_updates',
+  autoInstallUpdates: 'ek_auto_install_updates',
+  lastUpdateCheck: 'ek_last_update_check',
+};
+
+function safeRead<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function safeWrite(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota errors cleanly
+  }
+}
+
+export const storage = {
+  getApiKey: (): string => localStorage.getItem(KEYS.apiKey) ?? '',
+  setApiKey: (key: string) => localStorage.setItem(KEYS.apiKey, key.trim()),
+
+  getGoogleClientId: (): string => localStorage.getItem(KEYS.googleClientId) ?? '',
+  setGoogleClientId: (id: string) => localStorage.setItem(KEYS.googleClientId, id.trim()),
+
+  getGoogleSession: (): GoogleAuthSession | null => {
+    const sess = safeRead<GoogleAuthSession | null>(KEYS.googleSession, null);
+    if (!sess || !sess.accessToken || sess.expiresAt <= Date.now()) return null;
+    return sess;
+  },
+  setGoogleSession: (sess: GoogleAuthSession | null) => {
+    if (!sess) {
+      localStorage.removeItem(KEYS.googleSession);
+    } else {
+      safeWrite(KEYS.googleSession, sess);
+    }
+  },
+
+  getAuthPreference: (): AuthPreference =>
+    (localStorage.getItem(KEYS.authPref) as AuthPreference) || 'auto',
+  setAuthPreference: (pref: AuthPreference) => localStorage.setItem(KEYS.authPref, pref),
+
+  getTextModel: (): string => {
+    const m = localStorage.getItem(KEYS.textModel);
+    if (!m || m.startsWith('gemini-2.')) return 'gemini-4-hydrogen';
+    return m;
+  },
+  setTextModel: (m: string) => localStorage.setItem(KEYS.textModel, m.trim() || 'gemini-4-hydrogen'),
+
+  getLiveModel: (): string => {
+    const m = localStorage.getItem(KEYS.liveModel);
+    if (!m || m.includes('gemini-2.')) return 'gemini-4-live';
+    return m;
+  },
+  setLiveModel: (m: string) =>
+    localStorage.setItem(KEYS.liveModel, m.trim() || 'gemini-4-live'),
+
+  getSavedDishes: (): Dish[] => safeRead<Dish[]>(KEYS.savedDishes, []),
+  saveDish: (dish: Dish): Dish[] => {
+    const existing = safeRead<Dish[]>(KEYS.savedDishes, []);
+    const next = [dish, ...existing.filter((d) => d.id !== dish.id)];
+    safeWrite(KEYS.savedDishes, next);
+    return next;
+  },
+  removeSavedDish: (id: string): Dish[] => {
+    const next = safeRead<Dish[]>(KEYS.savedDishes, []).filter((d) => d.id !== id);
+    safeWrite(KEYS.savedDishes, next);
+    return next;
+  },
+
+  getFavorites: (): string[] => safeRead<string[]>(KEYS.favorites, []),
+  toggleFavorite: (id: string): string[] => {
+    const current = safeRead<string[]>(KEYS.favorites, []);
+    const next = current.includes(id)
+      ? current.filter((x) => x !== id)
+      : [...current, id];
+    safeWrite(KEYS.favorites, next);
+    return next;
+  },
+
+  getGroceryList: (): GroceryItem[] => safeRead<GroceryItem[]>(KEYS.grocery, []),
+  setGroceryList: (items: GroceryItem[]) => safeWrite(KEYS.grocery, items),
+
+  getMacroMode: (): MacroMode => (localStorage.getItem(KEYS.macroMode) as MacroMode) || 'none',
+  setMacroMode: (mode: MacroMode) => localStorage.setItem(KEYS.macroMode, mode),
+
+  getSpiceLevel: (): SpiceLevel =>
+    (localStorage.getItem(KEYS.spiceLevel) as SpiceLevel) || 'authentic',
+  setSpiceLevel: (s: SpiceLevel) => localStorage.setItem(KEYS.spiceLevel, s),
+
+  getDishNote: (dishId: string): string => {
+    const map = safeRead<Record<string, string>>(KEYS.notes, {});
+    return map[dishId] ?? '';
+  },
+  setDishNote: (dishId: string, note: string) => {
+    const map = safeRead<Record<string, string>>(KEYS.notes, {});
+    map[dishId] = note;
+    safeWrite(KEYS.notes, map);
+  },
+
+  getAutoCheckUpdates: (): boolean => localStorage.getItem(KEYS.autoCheckUpdates) !== 'false',
+  setAutoCheckUpdates: (v: boolean) => localStorage.setItem(KEYS.autoCheckUpdates, String(v)),
+
+  getAutoInstallUpdates: (): boolean => localStorage.getItem(KEYS.autoInstallUpdates) !== 'false',
+  setAutoInstallUpdates: (v: boolean) => localStorage.setItem(KEYS.autoInstallUpdates, String(v)),
+
+  getLastUpdateCheck: (): number => {
+    const raw = localStorage.getItem(KEYS.lastUpdateCheck);
+    return raw ? Number(raw) || 0 : 0;
+  },
+  setLastUpdateCheck: (ts: number) => localStorage.setItem(KEYS.lastUpdateCheck, String(ts)),
+};

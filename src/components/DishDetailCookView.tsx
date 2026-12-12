@@ -1,0 +1,677 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Bookmark,
+  Check,
+  ChefHat,
+  Clock,
+  Flame,
+  Heart,
+  Mic,
+  MicOff,
+  ShoppingCart,
+  Sparkles,
+  Sun,
+  Timer,
+  UtensilsCrossed,
+  Volume2,
+} from 'lucide-react';
+import type { ResolvedAiCredential } from '../types/auth';
+import type { Dish, GroceryItem, MacroMode, SpiceLevel } from '../types/culinary';
+import { adaptDish } from '../utils/recipeEngine';
+import { storage } from '../utils/storage';
+import { ChefLiveStudio } from './ChefLiveStudio';
+import { MacroToggleBar } from './MacroToggleBar';
+
+interface DishDetailCookViewProps {
+  dish: Dish;
+  macroMode: MacroMode;
+  onChangeMacro: (m: MacroMode) => void;
+  spiceLevel: SpiceLevel;
+  onChangeSpice: (s: SpiceLevel) => void;
+  isFavorite: boolean;
+  onToggleFavorite: (id: string) => void;
+  onBack: () => void;
+  onAddToGrocery: (items: Omit<GroceryItem, 'id' | 'checked'>[]) => void;
+  onStartTimer: (label: string, dishName: string, seconds: number) => void;
+  credential: ResolvedAiCredential;
+  textModel: string;
+  liveModel: string;
+  onOpenSettings: () => void;
+}
+
+export function DishDetailCookView({
+  dish,
+  macroMode,
+  onChangeMacro,
+  spiceLevel,
+  onChangeSpice,
+  isFavorite,
+  onToggleFavorite,
+  onBack,
+  onAddToGrocery,
+  onStartTimer,
+  credential,
+  textModel,
+  liveModel,
+  onOpenSettings,
+}: DishDetailCookViewProps) {
+  const [servings, setServings] = useState(dish.baseServings);
+  const [checkedIngIds, setCheckedIngIds] = useState<string[]>([]);
+  const [currentStepIdx, setCurrentStepIdx] = useState(0);
+  const [completedSteps, setCompletedSteps] = useState<number[]>([]);
+  const [wakeLockActive, setWakeLockActive] = useState(false);
+  const [voiceCookOn, setVoiceCookOn] = useState(false);
+  const [voiceTranscript, setVoiceTranscript] = useState('');
+  const [note, setNote] = useState(() => storage.getDishNote(dish.id));
+  const [addedFeedback, setAddedFeedback] = useState(false);
+
+  const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+
+  useEffect(() => {
+    setServings(dish.baseServings);
+    setCheckedIngIds([]);
+    setCurrentStepIdx(0);
+    setCompletedSteps([]);
+    setNote(storage.getDishNote(dish.id));
+  }, [dish.id, dish.baseServings]);
+
+  const adapted = useMemo(
+    () => adaptDish(dish, macroMode, servings, spiceLevel),
+    [dish, macroMode, servings, spiceLevel],
+  );
+
+  const activeStep = dish.steps[currentStepIdx] ?? dish.steps[0];
+
+  const speakStep = (stepIndex: number) => {
+    const st = dish.steps[stepIndex];
+    if (!st || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(
+      `Step ${st.stepNumber}: ${st.title}. ${st.instruction}. Cue: ${st.sensoryCue}`,
+    );
+    utter.rate = 0.98;
+    window.speechSynthesis.speak(utter);
+  };
+
+  // Screen Wake Lock
+  const toggleWakeLock = async () => {
+    try {
+      if (wakeLockActive) {
+        await wakeLockRef.current?.release();
+        wakeLockRef.current = null;
+        setWakeLockActive(false);
+      } else if ('wakeLock' in navigator) {
+        const sentinel = await (
+          navigator as unknown as {
+            wakeLock: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+          }
+        ).wakeLock.request('screen');
+        wakeLockRef.current = sentinel;
+        setWakeLockActive(true);
+      }
+    } catch {
+      setWakeLockActive(false);
+    }
+  };
+
+  // Hands-free voice recognition commands
+  useEffect(() => {
+    if (!voiceCookOn) {
+      recognitionRef.current?.stop();
+      recognitionRef.current = null;
+      return;
+    }
+
+    const SpeechRec =
+      (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown })
+        .SpeechRecognition ??
+      (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
+
+    if (!SpeechRec) {
+      setVoiceTranscript('Voice commands unsupported in this browser; tap Read Step instead.');
+      return;
+    }
+
+    const rec = new SpeechRec() as {
+      continuous: boolean;
+      interimResults: boolean;
+      lang: string;
+      onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+      onerror: () => void;
+      start: () => void;
+      stop: () => void;
+    };
+
+    rec.continuous = true;
+    rec.interimResults = false;
+    rec.lang = 'en-US';
+
+    rec.onresult = (ev) => {
+      const last = ev.results[ev.results.length - 1];
+      const text = last?.[0]?.transcript?.toLowerCase().trim() ?? '';
+      setVoiceTranscript(`Heard: "${text}"`);
+      if (text.includes('next')) {
+        setCurrentStepIdx((prev) => {
+          const next = Math.min(dish.steps.length - 1, prev + 1);
+          speakStep(next);
+          return next;
+        });
+      } else if (text.includes('back') || text.includes('previous')) {
+        setCurrentStepIdx((prev) => {
+          const next = Math.max(0, prev - 1);
+          speakStep(next);
+          return next;
+        });
+      } else if (text.includes('repeat') || text.includes('read')) {
+        speakStep(currentStepIdx);
+      } else if (text.includes('timer') && activeStep?.durationSeconds) {
+        onStartTimer(activeStep.title, dish.name, activeStep.durationSeconds);
+      }
+    };
+
+    rec.onerror = () => {
+      // Silently ignore intermittent mic stops
+    };
+
+    try {
+      rec.start();
+      recognitionRef.current = rec;
+    } catch {
+      // Ignore already started
+    }
+
+    return () => {
+      rec.stop();
+    };
+  }, [voiceCookOn, dish.id, currentStepIdx]);
+
+  useEffect(() => {
+    return () => {
+      void wakeLockRef.current?.release();
+      recognitionRef.current?.stop();
+    };
+  }, []);
+
+  const handleToggleIngredient = (id: string) => {
+    setCheckedIngIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  };
+
+  const handleAddMissingGrocery = () => {
+    const missing = adapted.ingredients.filter((i) => !checkedIngIds.includes(i.id));
+    onAddToGrocery(
+      missing.map((i) => ({
+        name: i.name,
+        amountText: i.displayAmount,
+        category: i.category,
+        dishName: dish.name,
+      })),
+    );
+    setAddedFeedback(true);
+    window.setTimeout(() => setAddedFeedback(false), 2200);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Top Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex items-center gap-2 rounded-xl border border-stone-800 bg-stone-900 px-3.5 py-2 text-xs font-semibold text-stone-200 hover:bg-stone-800 cursor-pointer"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Back to Atlas
+        </button>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void toggleWakeLock()}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer ${
+              wakeLockActive
+                ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
+                : 'border-stone-800 bg-stone-900 text-stone-300 hover:bg-stone-800'
+            }`}
+          >
+            <Sun className="h-3.5 w-3.5" />
+            {wakeLockActive ? 'Screen Awake ON' : 'Keep Screen Awake'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setVoiceCookOn((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer ${
+              voiceCookOn
+                ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                : 'border-stone-800 bg-stone-900 text-stone-300 hover:bg-stone-800'
+            }`}
+          >
+            {voiceCookOn ? <Mic className="h-3.5 w-3.5" /> : <MicOff className="h-3.5 w-3.5" />}
+            {voiceCookOn ? 'Voice Cook ON' : 'Hands-Free Voice'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onToggleFavorite(dish.id)}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer ${
+              isFavorite
+                ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
+                : 'border-stone-800 bg-stone-900 text-stone-300 hover:bg-stone-800'
+            }`}
+          >
+            <Heart className={`h-3.5 w-3.5 ${isFavorite ? 'fill-rose-500 text-rose-500' : ''}`} />
+            {isFavorite ? 'Saved' : 'Save'}
+          </button>
+        </div>
+      </div>
+
+      {voiceCookOn && (
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-200">
+          <strong>Hands-Free Voice Commands:</strong> Say <em>"Next"</em>, <em>"Back"</em>,{' '}
+          <em>"Repeat"</em>, or <em>"Timer"</em>. {voiceTranscript && `· ${voiceTranscript}`}
+        </div>
+      )}
+
+      {/* Dish Hero */}
+      <section className="rounded-2xl border border-stone-800 bg-gradient-to-br from-stone-900 via-stone-900 to-orange-950/20 p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1.5 max-w-2xl">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-orange-400">
+              <span>{dish.continent}</span>
+              <span>·</span>
+              <span>{dish.country}</span>
+              <span>·</span>
+              <span>{dish.state}</span>
+              {dish.indiaZone && (
+                <span className="rounded-full bg-orange-500/20 px-2.5 py-0.5 text-[11px] text-orange-300">
+                  {dish.indiaZone} India
+                </span>
+              )}
+            </div>
+            <h1 className="text-2xl font-extrabold text-stone-50 sm:text-3xl">
+              {dish.name}{' '}
+              {dish.nativeName && (
+                <span className="text-lg font-normal text-stone-400">({dish.nativeName})</span>
+              )}
+            </h1>
+            <p className="text-sm text-stone-300">{dish.tagline}</p>
+            <p className="text-xs leading-relaxed text-stone-400 pt-1">{dish.culturalStory}</p>
+          </div>
+
+          {/* Flavor DNA */}
+          <div className="w-full sm:w-64 rounded-xl border border-stone-800 bg-stone-950/70 p-3.5 space-y-2">
+            <div className="flex items-center justify-between text-xs font-bold text-stone-200">
+              <span>Regional Flavor DNA</span>
+              <span className="inline-flex items-center gap-1 text-stone-400 font-normal">
+                <Clock className="h-3.5 w-3.5" />
+                {dish.prepMinutes + dish.cookMinutes} min
+              </span>
+            </div>
+            {(
+              [
+                ['Heat', dish.flavorProfile.heat, 'bg-rose-500'],
+                ['Tang', dish.flavorProfile.tang, 'bg-amber-400'],
+                ['Richness', dish.flavorProfile.richness, 'bg-orange-500'],
+                ['Aroma', dish.flavorProfile.aroma, 'bg-emerald-400'],
+                ['Umami', dish.flavorProfile.umami, 'bg-sky-400'],
+              ] as const
+            ).map(([label, val, color]) => (
+              <div key={label} className="flex items-center gap-2 text-[11px]">
+                <span className="w-14 text-stone-400">{label}</span>
+                <div className="flex-1 h-1.5 rounded-full bg-stone-800 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full ${color}`}
+                    style={{ width: `${Math.min(100, val * 20)}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Ways to Cook + Equipment */}
+        <div className="grid grid-cols-1 gap-3 border-t border-stone-800/80 pt-4 sm:grid-cols-2">
+          <div>
+            <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-stone-400 mb-2">
+              <ChefHat className="h-3.5 w-3.5 text-orange-400" />
+              Ways to Cook (Core Techniques)
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {dish.cookingMethods.map((m) => (
+                <span
+                  key={m}
+                  className="rounded-lg border border-orange-500/25 bg-orange-500/10 px-2.5 py-1 text-xs font-medium text-orange-200"
+                >
+                  {m}
+                </span>
+              ))}
+            </div>
+          </div>
+          <div>
+            <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-stone-400 mb-2">
+              <UtensilsCrossed className="h-3.5 w-3.5 text-amber-400" />
+              Equipment Needed
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {dish.equipment.map((eq) => (
+                <span
+                  key={eq}
+                  className="rounded-lg border border-stone-800 bg-stone-950 px-2.5 py-1 text-xs text-stone-300"
+                >
+                  {eq}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Macro Toggle + Scaler */}
+        <div className="border-t border-stone-800/80 pt-4 space-y-3">
+          <MacroToggleBar
+            macroMode={macroMode}
+            onChangeMacro={onChangeMacro}
+            spiceLevel={spiceLevel}
+            onChangeSpice={onChangeSpice}
+            servings={servings}
+            onChangeServings={setServings}
+          />
+
+          {/* Live Macro Summary Banner */}
+          <div className="rounded-xl border border-stone-800 bg-stone-950/80 p-3.5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-orange-400" />
+                <span className="text-sm font-bold text-stone-100">{adapted.macroLabel}</span>
+              </div>
+              <p className="text-xs text-stone-400">{adapted.macroSummary}</p>
+              {adapted.swaps.length > 0 && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {adapted.swaps.map((s, idx) => (
+                    <span
+                      key={idx}
+                      className="rounded-md bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 text-[11px] text-emerald-300"
+                    >
+                      {s.replace ? `${s.replace} → ` : ''}
+                      <strong>{s.with}</strong> ({s.note})
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center gap-3 shrink-0">
+              <div className="text-center">
+                <div className="text-[10px] text-stone-500">KCAL</div>
+                <div className="text-base font-extrabold text-stone-100">
+                  {adapted.macrosPerServing.calories}
+                </div>
+              </div>
+              <div className="text-center">
+                <div className="text-[10px] text-emerald-400">PROTEIN</div>
+                <div className="text-base font-extrabold text-emerald-300">
+                  {adapted.macrosPerServing.proteinG}g
+                </div>
+              </div>
+              <div className="text-center">
+                <div className="text-[10px] text-amber-400">CARBS</div>
+                <div className="text-base font-extrabold text-amber-300">
+                  {adapted.macrosPerServing.carbsG}g
+                </div>
+              </div>
+              <div className="text-center">
+                <div className="text-[10px] text-stone-400">FAT</div>
+                <div className="text-base font-extrabold text-stone-200">
+                  {adapted.macrosPerServing.fatG}g
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Main Split Workspace: Steps + Ingredients on Left, Live Chef Studio on Right */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* Left 7 cols: Ingredients + Step-by-Step Guided Cooking */}
+        <div className="space-y-6 lg:col-span-7">
+          {/* Ingredients Card */}
+          <section className="rounded-2xl border border-stone-800 bg-stone-900/70 p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-stone-100">
+                  Ingredients ({adapted.servings} servings)
+                </h2>
+                <p className="text-xs text-stone-400">
+                  Check off what you already have in your kitchen
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleAddMissingGrocery}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-stone-800 px-3 py-1.5 text-xs font-semibold text-stone-200 hover:bg-orange-500 hover:text-stone-950 transition cursor-pointer"
+              >
+                <ShoppingCart className="h-3.5 w-3.5" />
+                {addedFeedback ? 'Added Missing Items!' : 'Add Unchecked to Grocery'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {adapted.ingredients.map((ing) => {
+                const checked = checkedIngIds.includes(ing.id);
+                return (
+                  <button
+                    key={ing.id}
+                    type="button"
+                    onClick={() => handleToggleIngredient(ing.id)}
+                    className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs transition cursor-pointer ${
+                      checked
+                        ? 'border-emerald-500/30 bg-emerald-500/10 text-stone-400 line-through'
+                        : ing.isBonus
+                          ? 'border-orange-500/30 bg-orange-500/10 text-stone-100'
+                          : 'border-stone-800 bg-stone-950/60 text-stone-200 hover:border-stone-700'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                          checked
+                            ? 'border-emerald-400 bg-emerald-500 text-stone-950'
+                            : 'border-stone-600'
+                        }`}
+                      >
+                        {checked && <Check className="h-3 w-3" />}
+                      </span>
+                      <span className="truncate font-medium">
+                        {ing.name}
+                        {ing.isBonus && (
+                          <span className="ml-1.5 rounded bg-orange-500/20 px-1 text-[10px] text-orange-300">
+                            {macroMode}
+                          </span>
+                        )}
+                      </span>
+                    </span>
+                    <span className="shrink-0 font-bold text-orange-300">{ing.displayAmount}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Step-by-Step Guided Cooking */}
+          <section className="rounded-2xl border border-stone-800 bg-stone-900/70 p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-stone-100">
+                  Step-by-Step Cooking Guide
+                </h2>
+                <p className="text-xs text-stone-400">
+                  Tap any step to focus · Chef AI automatically follows your active step
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => speakStep(currentStepIdx)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-stone-800 px-3 py-1.5 text-xs font-semibold text-stone-200 hover:bg-stone-700 cursor-pointer"
+              >
+                <Volume2 className="h-3.5 w-3.5 text-orange-400" />
+                Read Step Aloud
+              </button>
+            </div>
+
+            {adapted.stepTips.length > 0 && (
+              <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3 text-xs text-emerald-200">
+                <strong>{adapted.macroLabel} Tip:</strong> {adapted.stepTips.join(' ')}
+              </div>
+            )}
+
+            <div className="space-y-3">
+              {dish.steps.map((st, idx) => {
+                const isActive = idx === currentStepIdx;
+                const isDone = completedSteps.includes(st.stepNumber);
+                return (
+                  <div
+                    key={st.stepNumber}
+                    onClick={() => setCurrentStepIdx(idx)}
+                    className={`rounded-2xl border p-4 transition cursor-pointer ${
+                      isActive
+                        ? 'border-orange-500 bg-stone-950/90 ring-1 ring-orange-500/30'
+                        : isDone
+                          ? 'border-emerald-500/25 bg-stone-950/40 opacity-80'
+                          : 'border-stone-800 bg-stone-950/50 hover:border-stone-700'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setCompletedSteps((prev) =>
+                              prev.includes(st.stepNumber)
+                                ? prev.filter((n) => n !== st.stepNumber)
+                                : [...prev, st.stepNumber],
+                            );
+                          }}
+                          className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold cursor-pointer ${
+                            isDone
+                              ? 'bg-emerald-500 text-stone-950'
+                              : isActive
+                                ? 'bg-orange-500 text-stone-950'
+                                : 'bg-stone-800 text-stone-300'
+                          }`}
+                        >
+                          {isDone ? <Check className="h-4 w-4" /> : st.stepNumber}
+                        </button>
+                        <div>
+                          <h3 className="text-sm font-bold text-stone-100">{st.title}</h3>
+                          <span className="text-[11px] text-stone-400">{st.technique}</span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-stone-800 px-2.5 py-0.5 text-[11px] font-medium text-rose-300">
+                          <Flame className="h-3 w-3" />
+                          {st.heat} Heat
+                        </span>
+                        {st.durationSeconds && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onStartTimer(st.title, dish.name, st.durationSeconds!);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-full bg-orange-500/20 border border-orange-500/30 px-2.5 py-0.5 text-[11px] font-semibold text-orange-300 hover:bg-orange-500 hover:text-stone-950 cursor-pointer"
+                          >
+                            <Timer className="h-3 w-3" />
+                            {Math.max(1, Math.round(st.durationSeconds / 60))}m Timer
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <p className="mt-2.5 text-sm leading-relaxed text-stone-200">
+                      {st.instruction}
+                    </p>
+
+                    <div className="mt-3 rounded-xl bg-stone-900/90 border border-stone-800/80 px-3 py-2 text-xs text-amber-200">
+                      <strong>Sensory Cue:</strong> {st.sensoryCue}
+                    </div>
+                    {st.tip && (
+                      <p className="mt-2 text-xs text-stone-400">
+                        <strong>Pro Tip:</strong> {st.tip}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Step Nav */}
+            <div className="flex items-center justify-between pt-2">
+              <button
+                type="button"
+                disabled={currentStepIdx === 0}
+                onClick={() => setCurrentStepIdx((i) => Math.max(0, i - 1))}
+                className="rounded-xl border border-stone-800 bg-stone-950 px-4 py-2 text-xs font-semibold text-stone-200 disabled:opacity-40 cursor-pointer"
+              >
+                ← Previous Step
+              </button>
+              <button
+                type="button"
+                disabled={currentStepIdx >= dish.steps.length - 1}
+                onClick={() => {
+                  const currNum = dish.steps[currentStepIdx]?.stepNumber;
+                  if (currNum && !completedSteps.includes(currNum)) {
+                    setCompletedSteps((p) => [...p, currNum]);
+                  }
+                  setCurrentStepIdx((i) => Math.min(dish.steps.length - 1, i + 1));
+                }}
+                className="rounded-xl bg-orange-500 px-4 py-2 text-xs font-bold text-stone-950 hover:bg-orange-400 disabled:opacity-40 cursor-pointer"
+              >
+                Next Step →
+              </button>
+            </div>
+          </section>
+
+          {/* Personal Notes (Saved Offline) */}
+          <section className="rounded-2xl border border-stone-800 bg-stone-900/60 p-4 space-y-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-stone-300">
+              <Bookmark className="h-3.5 w-3.5 text-amber-400" />
+              My Kitchen Notes (Saved Offline)
+            </div>
+            <textarea
+              rows={2}
+              value={note}
+              onChange={(e) => {
+                setNote(e.target.value);
+                storage.setDishNote(dish.id, e.target.value);
+              }}
+              placeholder="Write your tweaks (e.g., extra curry leaves, 2 mins less pressure)..."
+              className="w-full rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 text-xs text-stone-200 placeholder:text-stone-500 focus:border-orange-500 focus:outline-none"
+            />
+          </section>
+        </div>
+
+        {/* Right 5 cols: Sticky Gemini Dish Chat + Live Camera */}
+        <div className="lg:col-span-5">
+          <div className="lg:sticky lg:top-4">
+            <ChefLiveStudio
+              dish={dish}
+              macroMode={macroMode}
+              servings={servings}
+              spiceLevel={spiceLevel}
+              currentStepIndex={currentStepIdx}
+              credential={credential}
+              textModel={textModel}
+              liveModel={liveModel}
+              onOpenSettings={onOpenSettings}
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

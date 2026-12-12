@@ -1,0 +1,793 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Camera,
+  ChefHat,
+  Globe2,
+  Heart,
+  Loader2,
+  RefreshCw,
+  Search,
+  Settings,
+  ShoppingCart,
+  Sparkles,
+  UserCircle2,
+} from 'lucide-react';
+import { useRegisterSW } from 'virtual:pwa-register/react';
+import { AiDishGeneratorModal } from './components/AiDishGeneratorModal';
+import { AtlasExplorer } from './components/AtlasExplorer';
+import { DishCard } from './components/DishCard';
+import { DishDetailCookView } from './components/DishDetailCookView';
+import { FridgeScannerModal } from './components/FridgeScannerModal';
+import { GroceryDrawer } from './components/GroceryDrawer';
+import { MacroToggleBar } from './components/MacroToggleBar';
+import { SettingsModal } from './components/SettingsModal';
+import { TimerDock } from './components/TimerDock';
+import { UpdateCenterModal } from './components/UpdateCenterModal';
+import { APP_VERSION, UPDATE_CHECK_INTERVAL_MS } from './config/appMeta';
+import { CURATED_DISHES } from './data/dishes';
+import { generateRegionalDish } from './services/geminiService';
+import { resolveAiCredential } from './services/googleAuthService';
+import { searchTheMealDb } from './services/mealDbService';
+import {
+  AppUpdater,
+  checkGitHubReleaseUpdate,
+  isNativeAndroid,
+  type UpdateCheckResult,
+} from './services/updateService';
+import type { AuthPreference, GoogleAuthSession } from './types/auth';
+import type {
+  ActiveTimer,
+  ContinentId,
+  DietType,
+  Dish,
+  GroceryItem,
+  IndiaZone,
+  MacroMode,
+  SpiceLevel,
+} from './types/culinary';
+import { storage } from './utils/storage';
+
+function playTimerChime() {
+  try {
+    const ctx = new AudioContext();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    gain.gain.setValueAtTime(0.15, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.7);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.7);
+  } catch {
+    // Ignore audio context restrictions
+  }
+}
+
+export function App() {
+  // User config & persisted state
+  const [apiKey, setApiKey] = useState(() => storage.getApiKey());
+  const [googleClientId, setGoogleClientId] = useState(() => storage.getGoogleClientId());
+  const [googleSession, setGoogleSession] = useState<GoogleAuthSession | null>(() =>
+    storage.getGoogleSession(),
+  );
+  const [authPreference, setAuthPreference] = useState<AuthPreference>(() =>
+    storage.getAuthPreference(),
+  );
+  const resolvedCredential = useMemo(
+    () => resolveAiCredential({ apiKey, googleSession, preference: authPreference }),
+    [apiKey, googleSession, authPreference],
+  );
+  const [textModel, setTextModel] = useState(() => storage.getTextModel());
+  const [liveModel, setLiveModel] = useState(() => storage.getLiveModel());
+  const [savedDishes, setSavedDishes] = useState<Dish[]>(() => storage.getSavedDishes());
+  const [favorites, setFavorites] = useState<string[]>(() => storage.getFavorites());
+  const [groceryItems, setGroceryItems] = useState<GroceryItem[]>(() => storage.getGroceryList());
+  const [macroMode, setMacroMode] = useState<MacroMode>(() => storage.getMacroMode());
+  const [spiceLevel, setSpiceLevel] = useState<SpiceLevel>(() => storage.getSpiceLevel());
+
+  // Navigation & filters
+  const [selectedDish, setSelectedDish] = useState<Dish | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedContinent, setSelectedContinent] = useState<ContinentId | 'All'>('All');
+  const [selectedCountry, setSelectedCountry] = useState<string | 'All'>('All');
+  const [selectedState, setSelectedState] = useState<string | 'All'>('All');
+  const [selectedIndiaZone, setSelectedIndiaZone] = useState<IndiaZone | 'All'>('All');
+  const [dietFilter, setDietFilter] = useState<DietType | 'All' | 'Saved'>('All');
+
+  // External search results & modals
+  const [mealDbResults, setMealDbResults] = useState<Dish[]>([]);
+  const [mealDbLoading, setMealDbLoading] = useState(false);
+  const [aiQuickLoading, setAiQuickLoading] = useState(false);
+  const [aiModalOpen, setAiModalOpen] = useState(false);
+  const [aiPrefill, setAiPrefill] = useState<{
+    continent?: ContinentId;
+    country?: string;
+    state?: string;
+    indiaZone?: IndiaZone;
+    query?: string;
+  }>();
+  const [fridgeOpen, setFridgeOpen] = useState(false);
+  const [groceryOpen, setGroceryOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [updatesOpen, setUpdatesOpen] = useState(false);
+
+  // Auto + Manual Update State
+  const [autoCheckUpdates, setAutoCheckUpdates] = useState(() => storage.getAutoCheckUpdates());
+  const [autoInstallUpdates, setAutoInstallUpdates] = useState(() => storage.getAutoInstallUpdates());
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [lastCheckedAt, setLastCheckedAt] = useState(() => storage.getLastUpdateCheck());
+  const [releaseCheck, setReleaseCheck] = useState<UpdateCheckResult | null>(null);
+  const releaseCheckRef = useRef<UpdateCheckResult | null>(null);
+  const checkingUpdatesRef = useRef(false);
+  const [installProgress, setInstallProgress] = useState<number | null>(null);
+  const [installStatus, setInstallStatus] = useState('');
+  const [needsUnknownPerm, setNeedsUnknownPerm] = useState(false);
+  const swRegRef = useRef<ServiceWorkerRegistration | null>(null);
+  const nativeAndroid = useMemo(() => isNativeAndroid(), []);
+
+  const {
+    needRefresh: [pwaNeedRefresh],
+    updateServiceWorker,
+  } = useRegisterSW({
+    onRegisteredSW(_swUrl, r) {
+      swRegRef.current = r ?? null;
+    },
+  });
+
+  // Multi-timer engine
+  const [timers, setTimers] = useState<ActiveTimer[]>([]);
+
+  const handleInstallApkUpdate = useCallback(async (overrideResult?: UpdateCheckResult) => {
+    const target = overrideResult ?? releaseCheckRef.current;
+    if (!target?.apkDownloadUrl) return;
+
+    if (!nativeAndroid) {
+      window.open(target.apkDownloadUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+
+    setInstallProgress(0);
+    setInstallStatus('Starting verified APK download...');
+    setNeedsUnknownPerm(false);
+    try {
+      const res = await AppUpdater.downloadAndInstallApk({
+        url: target.apkDownloadUrl,
+        fileName: target.apkFileName || `EarthKitchen-v${target.latestVersion}.apk`,
+        sha256: target.sha256Expected,
+      });
+      if (res.needsPermission) {
+        setNeedsUnknownPerm(true);
+        setInstallProgress(null);
+        setInstallStatus(res.message || 'Permission required');
+      }
+    } catch (err) {
+      setInstallProgress(null);
+      setInstallStatus(err instanceof Error ? err.message : 'APK update failed');
+    }
+  }, [nativeAndroid]);
+
+  const handleCheckUpdates = useCallback(async (isAutoTrigger = false) => {
+    if (checkingUpdatesRef.current) return;
+    checkingUpdatesRef.current = true;
+    setCheckingUpdates(true);
+    try {
+      await swRegRef.current?.update().catch(() => {});
+      const ghResult = await checkGitHubReleaseUpdate();
+      releaseCheckRef.current = ghResult;
+      setReleaseCheck(ghResult);
+      const now = Date.now();
+      setLastCheckedAt(now);
+      storage.setLastUpdateCheck(now);
+
+      if (
+        isAutoTrigger &&
+        autoInstallUpdates &&
+        nativeAndroid &&
+        ghResult.status === 'update-available' &&
+        ghResult.apkDownloadUrl
+      ) {
+        await handleInstallApkUpdate(ghResult);
+      }
+    } finally {
+      checkingUpdatesRef.current = false;
+      setCheckingUpdates(false);
+    }
+  }, [autoInstallUpdates, handleInstallApkUpdate, nativeAndroid]);
+
+  // Listen to native APK download progress
+  useEffect(() => {
+    if (!nativeAndroid) return;
+    let removeFn: (() => Promise<void>) | undefined;
+    void AppUpdater.addListener('updateProgress', (ev) => {
+      setInstallProgress(ev.progress);
+      setInstallStatus(ev.status);
+    }).then((handle) => {
+      removeFn = handle.remove;
+    });
+    return () => {
+      void removeFn?.();
+    };
+  }, [nativeAndroid]);
+
+  // Auto-apply PWA update when autoInstallUpdates is ON
+  useEffect(() => {
+    if (pwaNeedRefresh && autoInstallUpdates) {
+      void updateServiceWorker(true);
+    }
+  }, [pwaNeedRefresh, autoInstallUpdates, updateServiceWorker]);
+
+  // Frequent background check (launch if stale + every 15 mins + tab focus)
+  useEffect(() => {
+    if (!autoCheckUpdates) return;
+    const initialAge = Date.now() - storage.getLastUpdateCheck();
+    if (initialAge >= UPDATE_CHECK_INTERVAL_MS || !releaseCheckRef.current) {
+      void handleCheckUpdates(true);
+    }
+
+    const intervalId = window.setInterval(() => {
+      void handleCheckUpdates(true);
+    }, UPDATE_CHECK_INTERVAL_MS);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        const age = Date.now() - storage.getLastUpdateCheck();
+        if (age >= UPDATE_CHECK_INTERVAL_MS) {
+          void handleCheckUpdates(true);
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [autoCheckUpdates, handleCheckUpdates]);
+
+  useEffect(() => {
+    if (timers.every((t) => !t.running)) return;
+    const id = window.setInterval(() => {
+      setTimers((prev) =>
+        prev.map((t) => {
+          if (!t.running) return t;
+          if (t.remainingSeconds <= 1) {
+            playTimerChime();
+            return { ...t, remainingSeconds: 0, running: false };
+          }
+          return { ...t, remainingSeconds: t.remainingSeconds - 1 };
+        }),
+      );
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [timers]);
+
+  const handleChangeMacro = (m: MacroMode) => {
+    setMacroMode(m);
+    storage.setMacroMode(m);
+  };
+
+  const handleChangeSpice = (s: SpiceLevel) => {
+    setSpiceLevel(s);
+    storage.setSpiceLevel(s);
+  };
+
+  const handleToggleFavorite = (id: string) => {
+    setFavorites(storage.toggleFavorite(id));
+  };
+
+  const handleAddToGrocery = (items: Omit<GroceryItem, 'id' | 'checked'>[]) => {
+    setGroceryItems((prev) => {
+      const additions: GroceryItem[] = items.map((it) => ({
+        ...it,
+        id: `gr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        checked: false,
+      }));
+      const next = [...prev, ...additions];
+      storage.setGroceryList(next);
+      return next;
+    });
+  };
+
+  const handleToggleGrocery = (id: string) => {
+    setGroceryItems((prev) => {
+      const next = prev.map((i) => (i.id === id ? { ...i, checked: !i.checked } : i));
+      storage.setGroceryList(next);
+      return next;
+    });
+  };
+
+  const handleRemoveGrocery = (id: string) => {
+    setGroceryItems((prev) => {
+      const next = prev.filter((i) => i.id !== id);
+      storage.setGroceryList(next);
+      return next;
+    });
+  };
+
+  const handleClearGrocery = () => {
+    setGroceryItems([]);
+    storage.setGroceryList([]);
+  };
+
+  const handleStartTimer = (label: string, dishName: string, seconds: number) => {
+    setTimers((prev) => [
+      ...prev,
+      {
+        id: `tm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        label,
+        dishName,
+        totalSeconds: seconds,
+        remainingSeconds: seconds,
+        running: true,
+      },
+    ]);
+  };
+
+  const allLocalDishes = useMemo(() => {
+    const map = new Map<string, Dish>();
+    for (const d of savedDishes) map.set(d.id, d);
+    for (const d of CURATED_DISHES) if (!map.has(d.id)) map.set(d.id, d);
+    for (const d of mealDbResults) if (!map.has(d.id)) map.set(d.id, d);
+    return Array.from(map.values());
+  }, [savedDishes, mealDbResults]);
+
+  const filteredDishes = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return allLocalDishes.filter((d) => {
+      if (selectedContinent !== 'All' && d.continent !== selectedContinent) return false;
+      if (selectedCountry !== 'All' && d.country !== selectedCountry) return false;
+      if (selectedState !== 'All' && d.state !== selectedState) return false;
+      if (selectedIndiaZone !== 'All' && d.indiaZone !== selectedIndiaZone) return false;
+
+      if (dietFilter === 'Saved') {
+        if (!favorites.includes(d.id) && d.source !== 'ai-generated') return false;
+      } else if (dietFilter !== 'All' && d.diet !== dietFilter) {
+        return false;
+      }
+
+      if (!q) return true;
+      return (
+        d.name.toLowerCase().includes(q) ||
+        (d.nativeName?.toLowerCase().includes(q) ?? false) ||
+        d.country.toLowerCase().includes(q) ||
+        d.state.toLowerCase().includes(q) ||
+        (d.indiaZone?.toLowerCase().includes(q) ?? false) ||
+        d.tagline.toLowerCase().includes(q) ||
+        d.ingredients.some((i) => i.name.toLowerCase().includes(q))
+      );
+    });
+  }, [
+    allLocalDishes,
+    selectedContinent,
+    selectedCountry,
+    selectedState,
+    selectedIndiaZone,
+    dietFilter,
+    favorites,
+    searchQuery,
+  ]);
+
+  const handleMealDbLookup = async () => {
+    if (!searchQuery.trim()) return;
+    setMealDbLoading(true);
+    try {
+      const results = await searchTheMealDb(searchQuery);
+      setMealDbResults(results);
+    } finally {
+      setMealDbLoading(false);
+    }
+  };
+
+  const handleGenerateFromScan = async (dishName: string, region: string) => {
+    if (resolvedCredential.mode === 'none') {
+      setSettingsOpen(true);
+      return;
+    }
+    setAiQuickLoading(true);
+    try {
+      const dish = await generateRegionalDish({
+        query: `${dishName} (${region})`,
+        credential: resolvedCredential,
+        model: textModel,
+      });
+      const updated = storage.saveDish(dish);
+      setSavedDishes(updated);
+      setSelectedDish(dish);
+    } catch {
+      setAiPrefill({ query: dishName });
+      setAiModalOpen(true);
+    } finally {
+      setAiQuickLoading(false);
+    }
+  };
+
+  const activeGroceryCount = groceryItems.filter((i) => !i.checked).length;
+
+  return (
+    <div className="min-h-screen bg-stone-950 text-stone-100 flex flex-col">
+      {/* Sticky Header */}
+      <header className="sticky top-0 z-30 border-b border-stone-800/80 bg-stone-950/90 backdrop-blur-md no-print">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <button
+            type="button"
+            onClick={() => setSelectedDish(null)}
+            className="flex items-center gap-2.5 text-left cursor-pointer"
+          >
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-orange-500 to-amber-500 text-stone-950 shadow-md shadow-orange-500/20">
+              <ChefHat className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-base font-extrabold tracking-tight text-stone-50">
+                EarthKitchen
+              </div>
+              <div className="text-[11px] text-stone-400">
+                Global & Indian (N/S/E/W) Live Culinary Studio
+              </div>
+            </div>
+          </button>
+
+          {/* Search input on atlas view */}
+          {!selectedDish && (
+            <div className="order-3 w-full md:order-2 md:w-auto md:flex-1 md:max-w-md">
+              <div className="relative flex items-center">
+                <Search className="pointer-events-none absolute left-3 h-4 w-4 text-stone-500" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search dish, state, spice, or India zone..."
+                  className="w-full rounded-xl border border-stone-800 bg-stone-900 pl-9 pr-3 py-2 text-xs text-stone-100 placeholder:text-stone-500 focus:border-orange-500 focus:outline-none"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Header Actions */}
+          <div className="order-2 flex items-center gap-2 md:order-3">
+            <button
+              type="button"
+              onClick={() => setFridgeOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 cursor-pointer"
+            >
+              <Camera className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Fridge Scan</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setGroceryOpen(true)}
+              className="relative inline-flex items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-900 px-3 py-2 text-xs font-semibold text-stone-200 hover:bg-stone-800 cursor-pointer"
+            >
+              <ShoppingCart className="h-3.5 w-3.5 text-orange-400" />
+              <span className="hidden sm:inline">Grocery</span>
+              {activeGroceryCount > 0 && (
+                <span className="rounded-full bg-orange-500 px-1.5 py-0.2 text-[10px] font-bold text-stone-950">
+                  {activeGroceryCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setUpdatesOpen(true)}
+              className={`relative inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer ${
+                pwaNeedRefresh || releaseCheck?.status === 'update-available'
+                  ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                  : 'border-stone-800 bg-stone-900 text-stone-300 hover:bg-stone-800'
+              }`}
+              title={`EarthKitchen v${APP_VERSION} · Check for updates & license`}
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${checkingUpdates ? 'animate-spin text-orange-400' : ''}`} />
+              <span className="hidden lg:inline">
+                {pwaNeedRefresh || releaseCheck?.status === 'update-available'
+                  ? 'Update Ready'
+                  : `v${APP_VERSION}`}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer ${
+                resolvedCredential.mode !== 'none'
+                  ? 'border-stone-800 bg-stone-900 text-stone-200 hover:bg-stone-800'
+                  : 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+              }`}
+            >
+              {googleSession?.user.picture ? (
+                <img
+                  src={googleSession.user.picture}
+                  alt={googleSession.user.name}
+                  className="h-4 w-4 rounded-full"
+                />
+              ) : googleSession ? (
+                <UserCircle2 className="h-3.5 w-3.5 text-sky-400" />
+              ) : (
+                <Settings className="h-3.5 w-3.5" />
+              )}
+              <span className="hidden sm:inline">
+                {googleSession
+                  ? googleSession.user.name.split(' ')[0]
+                  : resolvedCredential.mode === 'api-key'
+                    ? 'API Key Active'
+                    : 'Login / API Key'}
+              </span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6">
+        {aiQuickLoading && (
+          <div className="mb-4 flex items-center gap-2 rounded-xl border border-orange-500/30 bg-orange-500/10 px-4 py-3 text-xs text-orange-200">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Crafting regional step-by-step recipe with Gemini AI Chef...
+          </div>
+        )}
+
+        {selectedDish ? (
+          <DishDetailCookView
+            dish={selectedDish}
+            macroMode={macroMode}
+            onChangeMacro={handleChangeMacro}
+            spiceLevel={spiceLevel}
+            onChangeSpice={handleChangeSpice}
+            isFavorite={favorites.includes(selectedDish.id)}
+            onToggleFavorite={handleToggleFavorite}
+            onBack={() => setSelectedDish(null)}
+            onAddToGrocery={handleAddToGrocery}
+            onStartTimer={handleStartTimer}
+            credential={resolvedCredential}
+            textModel={textModel}
+            liveModel={liveModel}
+            onOpenSettings={() => setSettingsOpen(true)}
+          />
+        ) : (
+          <div className="space-y-6">
+            {/* Global Macro Bar & Diet Pills */}
+            <div className="flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-stone-800/80 bg-stone-900/40 p-4">
+              <MacroToggleBar
+                macroMode={macroMode}
+                onChangeMacro={handleChangeMacro}
+                spiceLevel={spiceLevel}
+                onChangeSpice={handleChangeSpice}
+              />
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(['All', 'Veg', 'Vegan', 'Non-Veg', 'Saved'] as const).map((df) => (
+                  <button
+                    key={df}
+                    type="button"
+                    onClick={() => setDietFilter(df)}
+                    className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                      dietFilter === df
+                        ? 'bg-orange-500 text-stone-950'
+                        : 'bg-stone-900 text-stone-300 border border-stone-800 hover:bg-stone-800'
+                    }`}
+                  >
+                    {df === 'Saved' && <Heart className="h-3 w-3" />}
+                    {df}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Geography Explorer */}
+            <AtlasExplorer
+              selectedContinent={selectedContinent}
+              selectedCountry={selectedCountry}
+              selectedState={selectedState}
+              selectedIndiaZone={selectedIndiaZone}
+              onSelectContinent={setSelectedContinent}
+              onSelectCountry={setSelectedCountry}
+              onSelectState={setSelectedState}
+              onSelectIndiaZone={setSelectedIndiaZone}
+              onOpenAiGenerator={(prefill) => {
+                setAiPrefill(prefill);
+                setAiModalOpen(true);
+              }}
+            />
+
+            {/* Results Header */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Globe2 className="h-4 w-4 text-orange-400" />
+                <h2 className="text-sm font-bold text-stone-100 sm:text-base">
+                  Showing {filteredDishes.length} Dish{filteredDishes.length === 1 ? '' : 'es'}
+                  {selectedState !== 'All'
+                    ? ` · ${selectedState}`
+                    : selectedIndiaZone !== 'All'
+                      ? ` · ${selectedIndiaZone} India`
+                      : selectedCountry !== 'All'
+                        ? ` · ${selectedCountry}`
+                        : selectedContinent !== 'All'
+                          ? ` · ${selectedContinent}`
+                          : ' Across Earth'}
+                </h2>
+              </div>
+
+              {searchQuery.trim() && (
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={mealDbLoading}
+                    onClick={() => void handleMealDbLookup()}
+                    className="rounded-xl border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs font-semibold text-stone-200 hover:bg-stone-800 cursor-pointer"
+                  >
+                    {mealDbLoading ? 'Searching TheMealDB...' : `Search TheMealDB for "${searchQuery}"`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAiPrefill({
+                        continent: selectedContinent === 'All' ? undefined : selectedContinent,
+                        country: selectedCountry === 'All' ? undefined : selectedCountry,
+                        state: selectedState === 'All' ? undefined : selectedState,
+                        indiaZone: selectedIndiaZone === 'All' ? undefined : selectedIndiaZone,
+                        query: searchQuery,
+                      });
+                      setAiModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-orange-500 px-3 py-1.5 text-xs font-bold text-stone-950 hover:bg-orange-400 cursor-pointer"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    AI Craft "{searchQuery}"
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Dish Grid */}
+            {filteredDishes.length === 0 ? (
+              <div className="rounded-2xl border border-stone-800 bg-stone-900/50 p-8 text-center space-y-3">
+                <p className="text-sm font-semibold text-stone-200">
+                  No pre-loaded offline dish matched that exact filter yet.
+                </p>
+                <p className="text-xs text-stone-400">
+                  Use Gemini AI Chef to generate an authentic step-by-step guide for any state, country, or dish on Earth and save it offline!
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAiPrefill({
+                      continent: selectedContinent === 'All' ? undefined : selectedContinent,
+                      country: selectedCountry === 'All' ? undefined : selectedCountry,
+                      state: selectedState === 'All' ? undefined : selectedState,
+                      indiaZone: selectedIndiaZone === 'All' ? undefined : selectedIndiaZone,
+                      query: searchQuery || (selectedState !== 'All' ? `Signature dish from ${selectedState}` : ''),
+                    });
+                    setAiModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 px-4 py-2 text-xs font-bold text-stone-950 cursor-pointer"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  Generate Dish with AI Chef
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {filteredDishes.map((dish) => (
+                  <DishCard
+                    key={dish.id}
+                    dish={dish}
+                    macroMode={macroMode}
+                    isFavorite={favorites.includes(dish.id)}
+                    onToggleFavorite={handleToggleFavorite}
+                    onSelect={(d) => setSelectedDish(d)}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </main>
+
+      {/* Modals & Floating Docks */}
+      <TimerDock
+        timers={timers}
+        onToggleTimer={(id) =>
+          setTimers((p) => p.map((t) => (t.id === id ? { ...t, running: !t.running } : t)))
+        }
+        onResetTimer={(id) =>
+          setTimers((p) =>
+            p.map((t) => (t.id === id ? { ...t, remainingSeconds: t.totalSeconds, running: false } : t)),
+          )
+        }
+        onRemoveTimer={(id) => setTimers((p) => p.filter((t) => t.id !== id))}
+      />
+
+      <AiDishGeneratorModal
+        open={aiModalOpen}
+        onClose={() => setAiModalOpen(false)}
+        prefill={aiPrefill}
+        credential={resolvedCredential}
+        textModel={textModel}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onDishGenerated={(dish) => {
+          setSavedDishes(storage.saveDish(dish));
+          setSelectedDish(dish);
+        }}
+      />
+
+      <FridgeScannerModal
+        open={fridgeOpen}
+        onClose={() => setFridgeOpen(false)}
+        macroMode={macroMode}
+        credential={resolvedCredential}
+        textModel={textModel}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onGenerateDishFromScan={(name, region) => void handleGenerateFromScan(name, region)}
+      />
+
+      <GroceryDrawer
+        open={groceryOpen}
+        onClose={() => setGroceryOpen(false)}
+        items={groceryItems}
+        onToggleItem={handleToggleGrocery}
+        onRemoveItem={handleRemoveGrocery}
+        onClearAll={handleClearGrocery}
+      />
+
+      <SettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        apiKey={apiKey}
+        googleClientId={googleClientId}
+        googleSession={googleSession}
+        authPreference={authPreference}
+        resolvedCredential={resolvedCredential}
+        textModel={textModel}
+        liveModel={liveModel}
+        savedCount={savedDishes.length}
+        onGoogleSessionChange={(sess) => {
+          setGoogleSession(sess);
+          storage.setGoogleSession(sess);
+        }}
+        onOpenUpdates={() => setUpdatesOpen(true)}
+        onSave={({ apiKey: key, googleClientId: cid, authPreference: pref, textModel: tm, liveModel: lm }) => {
+          storage.setApiKey(key);
+          storage.setGoogleClientId(cid);
+          storage.setAuthPreference(pref);
+          storage.setTextModel(tm);
+          storage.setLiveModel(lm);
+          setApiKey(key.trim());
+          setGoogleClientId(cid.trim());
+          setAuthPreference(pref);
+          setTextModel(tm);
+          setLiveModel(lm);
+        }}
+      />
+
+      <UpdateCenterModal
+        open={updatesOpen}
+        onClose={() => setUpdatesOpen(false)}
+        isNativeAndroid={nativeAndroid}
+        pwaNeedRefresh={pwaNeedRefresh}
+        autoCheckUpdates={autoCheckUpdates}
+        autoInstallUpdates={autoInstallUpdates}
+        onToggleAutoCheck={(v) => {
+          setAutoCheckUpdates(v);
+          storage.setAutoCheckUpdates(v);
+        }}
+        onToggleAutoInstall={(v) => {
+          setAutoInstallUpdates(v);
+          storage.setAutoInstallUpdates(v);
+        }}
+        checking={checkingUpdates}
+        lastCheckedAt={lastCheckedAt}
+        releaseCheck={releaseCheck}
+        installProgress={installProgress}
+        installStatus={installStatus}
+        needsUnknownSourcePermission={needsUnknownPerm}
+        onCheckNow={() => void handleCheckUpdates(false)}
+        onInstallPwaUpdate={() => void updateServiceWorker(true)}
+        onInstallApkUpdate={() => void handleInstallApkUpdate()}
+        onOpenInstallPermission={() => void AppUpdater.openInstallPermissionSettings()}
+      />
+    </div>
+  );
+}
+
+export default App;
