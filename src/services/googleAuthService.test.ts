@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { GoogleAuthSession } from '../types/auth';
-import { resolveAiCredential } from './googleAuthService';
+import {
+  DEFAULT_GOOGLE_CLIENT_ID,
+  parseOAuthHash,
+  resolveAiCredential,
+} from './googleAuthService';
 
 const mockGoogleSession: GoogleAuthSession = {
   user: {
@@ -50,5 +54,15 @@ describe('resolveAiCredential', () => {
     });
     expect(preferGoogle.mode).toBe('google-oauth');
     expect(preferGoogle.accessToken).toBe('ya29.mock-token');
+  });
+
+  it('preconfigures the universal Google Web Client ID and parses APK OAuth deep-link hashes', () => {
+    expect(DEFAULT_GOOGLE_CLIENT_ID).toContain('.apps.googleusercontent.com');
+    const parsed = parseOAuthHash(
+      'io.github.studentcybrarians.earthkitchen://oauth#access_token=ya29.apk&expires_in=3600&scope=openid%20email',
+    );
+    expect(parsed.access_token).toBe('ya29.apk');
+    expect(parsed.expires_in).toBe(3600);
+    expect(parsed.scope).toBe('openid email');
   });
 });

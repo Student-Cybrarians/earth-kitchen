@@ -7,6 +7,14 @@
     <meta name="description" content="EarthKitchen — Global & Indian N/S/E/W culinary guide with step-by-step coaching, Protein/Carbs/Mix/None toggles, and Gemini Live camera assistant." />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>EarthKitchen · Global & Indian AI Culinary Studio</title>
+    <script>
+      (function () {
+        var h = window.location.hash || '';
+        if (h.indexOf('state=ek_apk_') !== -1 && (h.indexOf('access_token=') !== -1 || h.indexOf('error=') !== -1)) {
+          window.location.replace('io.github.studentcybrarians.earthkitchen://oauth' + h);
+        }
+      })();
+    </script>
   </head>
   <body class="bg-stone-950 text-stone-100 antialiased selection:bg-orange-500/30">
     <div id="root"></div>

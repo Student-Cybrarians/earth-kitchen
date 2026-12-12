@@ -1,3 +1,6 @@
+import { App as CapApp } from '@capacitor/app';
+import { Browser } from '@capacitor/browser';
+import { Capacitor } from '@capacitor/core';
 import type {
   AuthPreference,
   GoogleAuthSession,
@@ -6,9 +9,12 @@ import type {
 } from '../types/auth';
 
 const GIS_SCRIPT_SRC = 'https://accounts.google.com/gsi/client';
+const APK_OAUTH_REDIRECT_URI = 'https://student-cybrarians.github.io/earth-kitchen/';
+const APK_DEEP_LINK_PREFIX = 'io.github.studentcybrarians.earthkitchen://oauth';
 
 export const DEFAULT_GOOGLE_CLIENT_ID =
-  (import.meta.env.VITE_GOOGLE_OAUTH_CLIENT_ID as string | undefined)?.trim() ?? '';
+  (import.meta.env.VITE_GOOGLE_OAUTH_CLIENT_ID as string | undefined)?.trim() ||
+  '316106998993-vk072j0hg9fmscerhiunh5ubt7i3n2g7.apps.googleusercontent.com';
 
 interface TokenResponse {
   access_token?: string;
@@ -33,6 +39,20 @@ interface GoogleGlobal {
 }
 
 let gisLoadPromise: Promise<void> | null = null;
+
+export function parseOAuthHash(urlOrHash: string): TokenResponse {
+  const hashIndex = urlOrHash.indexOf('#');
+  const raw = hashIndex >= 0 ? urlOrHash.slice(hashIndex + 1) : urlOrHash.replace(/^#/, '');
+  const params = new URLSearchParams(raw);
+  const expiresRaw = params.get('expires_in');
+  return {
+    access_token: params.get('access_token') ?? undefined,
+    expires_in: expiresRaw ? Number(expiresRaw) : undefined,
+    scope: params.get('scope') ?? undefined,
+    error: params.get('error') ?? undefined,
+    error_description: params.get('error_description') ?? undefined,
+  };
+}
 
 export function loadGoogleIdentityScript(): Promise<void> {
   if (typeof window === 'undefined') {
@@ -71,15 +91,131 @@ export function loadGoogleIdentityScript(): Promise<void> {
   return gisLoadPromise;
 }
 
+async function fetchGoogleSessionFromToken(
+  tokenRes: TokenResponse,
+  includeGeminiScope: boolean,
+): Promise<GoogleAuthSession> {
+  const accessToken = tokenRes.access_token;
+  if (!accessToken) {
+    throw new Error(tokenRes.error_description || tokenRes.error || 'Google sign-in cancelled.');
+  }
+
+  const profileRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!profileRes.ok) {
+    throw new Error('Signed in, but failed to fetch Google profile info.');
+  }
+  const user = (await profileRes.json()) as GoogleUserProfile;
+  const expiresInSec = Number(tokenRes.expires_in ?? 3600);
+
+  return {
+    user,
+    accessToken,
+    expiresAt: Date.now() + expiresInSec * 1000,
+    hasGeminiScope: Boolean(
+      tokenRes.scope?.includes('generative-language') || includeGeminiScope,
+    ),
+  };
+}
+
+async function signInNativeAndroidCustomTabs(
+  clientId: string,
+  scopes: string[],
+  includeGeminiScope: boolean,
+): Promise<GoogleAuthSession> {
+  const state = `ek_apk_${Math.random().toString(36).slice(2, 10)}`;
+  const authParams = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: APK_OAUTH_REDIRECT_URI,
+    response_type: 'token',
+    scope: scopes.join(' '),
+    include_granted_scopes: 'true',
+    prompt: 'consent',
+    state,
+  });
+  const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?${authParams.toString()}`;
+
+  const tokenRes = await new Promise<TokenResponse>((resolve, reject) => {
+    let settled = false;
+    let urlHandle: { remove: () => Promise<void> } | undefined;
+    let finishHandle: { remove: () => Promise<void> } | undefined;
+
+    const cleanup = async () => {
+      await urlHandle?.remove().catch(() => {});
+      await finishHandle?.remove().catch(() => {});
+    };
+
+    const timer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        void cleanup();
+        reject(new Error('Google Sign-In timed out.'));
+      }
+    }, 180_000);
+
+    void CapApp.addListener('appUrlOpen', (event) => {
+      if (!event.url.startsWith(APK_DEEP_LINK_PREFIX)) return;
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      void Browser.close().catch(() => {});
+      void cleanup();
+      const parsed = parseOAuthHash(event.url);
+      if (parsed.error || !parsed.access_token) {
+        reject(new Error(parsed.error_description || parsed.error || 'Google Sign-In failed.'));
+      } else {
+        resolve(parsed);
+      }
+    }).then((h) => {
+      urlHandle = h;
+    });
+
+    void Browser.addListener('browserFinished', () => {
+      window.setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          void cleanup();
+          reject(new Error('Google Sign-In window closed before completion.'));
+        }
+      }, 1500);
+    }).then((h) => {
+      finishHandle = h;
+    });
+
+    void Browser.open({ url: authUrl }).catch((err) => {
+      if (!settled) {
+        settled = true;
+        window.clearTimeout(timer);
+        void cleanup();
+        reject(err instanceof Error ? err : new Error('Failed to open Chrome Custom Tab.'));
+      }
+    });
+  });
+
+  return fetchGoogleSessionFromToken(tokenRes, includeGeminiScope);
+}
+
 export async function signInWithGoogleOAuth(options: {
   clientId: string;
   includeGeminiScope: boolean;
 }): Promise<GoogleAuthSession> {
-  const clientId = options.clientId.trim();
+  const clientId = (options.clientId || DEFAULT_GOOGLE_CLIENT_ID).trim();
   if (!clientId) {
     throw new Error(
       'Enter a Google OAuth Client ID first (Web application client ID from Google Cloud Console).',
     );
+  }
+
+  const scopes = ['openid', 'email', 'profile'];
+  if (options.includeGeminiScope) {
+    scopes.push('https://www.googleapis.com/auth/generative-language.retriever');
+  }
+
+  // On Android APK, use Chrome Custom Tabs + GitHub Pages deep-link bounce to avoid WebView disallowed_useragent
+  if (Capacitor.isNativePlatform()) {
+    return signInNativeAndroidCustomTabs(clientId, scopes, options.includeGeminiScope);
   }
 
   await loadGoogleIdentityScript();
@@ -87,11 +223,6 @@ export async function signInWithGoogleOAuth(options: {
   const oauth2 = win.google?.accounts?.oauth2;
   if (!oauth2) {
     throw new Error('Google OAuth client did not initialize.');
-  }
-
-  const scopes = ['openid', 'email', 'profile'];
-  if (options.includeGeminiScope) {
-    scopes.push('https://www.googleapis.com/auth/generative-language.retriever');
   }
 
   const tokenRes = await new Promise<TokenResponse>((resolve, reject) => {
@@ -112,24 +243,7 @@ export async function signInWithGoogleOAuth(options: {
     client.requestAccessToken({ prompt: 'consent' });
   });
 
-  const accessToken = tokenRes.access_token!;
-  const profileRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-  if (!profileRes.ok) {
-    throw new Error('Signed in, but failed to fetch Google profile info.');
-  }
-  const user = (await profileRes.json()) as GoogleUserProfile;
-  const expiresInSec = Number(tokenRes.expires_in ?? 3600);
-
-  return {
-    user,
-    accessToken,
-    expiresAt: Date.now() + expiresInSec * 1000,
-    hasGeminiScope: Boolean(
-      tokenRes.scope?.includes('generative-language') || options.includeGeminiScope,
-    ),
-  };
+  return fetchGoogleSessionFromToken(tokenRes, options.includeGeminiScope);
 }
 
 export function signOutGoogleOAuth(accessToken?: string): void {
