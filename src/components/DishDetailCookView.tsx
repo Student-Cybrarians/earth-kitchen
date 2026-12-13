@@ -26,10 +26,13 @@ import {
   getMediaBadgeLabel,
   readImageFileAsDataUrl,
 } from '../utils/mediaUpload';
+import { getDishArtworkDataUri } from '../utils/dishArtwork';
+import { getIngredientVisual } from '../utils/ingredientVisuals';
 import { adaptDish } from '../utils/recipeEngine';
 import { storage } from '../utils/storage';
 import { ChefLiveStudio } from './ChefLiveStudio';
 import { MacroToggleBar } from './MacroToggleBar';
+import { StepVisualScene } from './StepVisualScene';
 
 interface DishDetailCookViewProps {
   dish: Dish;
@@ -92,8 +95,9 @@ export function DishDetailCookView({
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
 
   const customDishCover = mediaMap[dishCoverKey(dish.id)];
-  const dishHeroImage = customDishCover || dish.imageUrl;
-  const dishMediaBadge = getMediaBadgeLabel(dishHeroImage);
+  const dishHeroImage = customDishCover || dish.imageUrl || getDishArtworkDataUri(dish);
+  const hasRealDishImage = Boolean(customDishCover || dish.imageUrl);
+  const dishMediaBadge = hasRealDishImage ? getMediaBadgeLabel(dishHeroImage) : 'FINAL COOKED DISH';
 
   useEffect(() => {
     setServings(dish.baseServings);
@@ -338,40 +342,38 @@ export function DishDetailCookView({
           }}
         />
 
-        {dishHeroImage && (
-          <div className="relative max-h-72 w-full overflow-hidden rounded-xl border border-stone-800 bg-stone-950">
-            <img
-              src={dishHeroImage}
-              alt={dish.name}
-              className="max-h-72 w-full object-cover"
-            />
-            {dishMediaBadge && (
-              <span className="absolute top-2.5 left-2.5 rounded-md bg-stone-950/85 px-2.5 py-0.5 text-[11px] font-bold text-orange-300 border border-orange-500/30 backdrop-blur">
-                {dishMediaBadge}
-              </span>
-            )}
-            <div className="absolute bottom-2.5 right-2.5 flex items-center gap-2">
+        <div className="relative max-h-72 w-full overflow-hidden rounded-xl border border-stone-800 bg-stone-950">
+          <img
+            src={dishHeroImage}
+            alt={dish.name}
+            className="max-h-72 w-full object-cover"
+          />
+          {dishMediaBadge && (
+            <span className="absolute top-2.5 left-2.5 rounded-md bg-stone-950/85 px-2.5 py-0.5 text-[11px] font-bold text-orange-300 border border-orange-500/30 backdrop-blur">
+              {dishMediaBadge}
+            </span>
+          )}
+          <div className="absolute bottom-2.5 right-2.5 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => dishMediaInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-stone-950/85 px-3 py-1.5 text-xs font-semibold text-stone-100 hover:bg-orange-500 hover:text-stone-950 cursor-pointer backdrop-blur"
+            >
+              <ImagePlus className="h-3.5 w-3.5" />
+              {hasRealDishImage ? 'Replace GIF/PNG' : 'Upload Real GIF/PNG'}
+            </button>
+            {customDishCover && (
               <button
                 type="button"
-                onClick={() => dishMediaInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-stone-950/85 px-3 py-1.5 text-xs font-semibold text-stone-100 hover:bg-orange-500 hover:text-stone-950 cursor-pointer backdrop-blur"
+                onClick={() => onRemoveDishMedia(dish.id)}
+                className="inline-flex items-center gap-1 rounded-lg bg-rose-950/90 px-2.5 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-800 cursor-pointer backdrop-blur"
               >
-                <ImagePlus className="h-3.5 w-3.5" />
-                Replace GIF/PNG
+                <Trash2 className="h-3.5 w-3.5" />
+                Remove
               </button>
-              {customDishCover && (
-                <button
-                  type="button"
-                  onClick={() => onRemoveDishMedia(dish.id)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-rose-950/90 px-2.5 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-800 cursor-pointer backdrop-blur"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Remove
-                </button>
-              )}
-            </div>
+            )}
           </div>
-        )}
+        </div>
 
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1.5 max-w-2xl">
@@ -395,18 +397,6 @@ export function DishDetailCookView({
             </h1>
             <p className="text-sm text-stone-300">{dish.tagline}</p>
             <p className="text-xs leading-relaxed text-stone-400 pt-1">{dish.culturalStory}</p>
-            {!dishHeroImage && (
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={() => dishMediaInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-950/80 px-3 py-1.5 text-xs font-semibold text-stone-200 hover:border-orange-400 hover:text-orange-300 cursor-pointer"
-                >
-                  <ImagePlus className="h-3.5 w-3.5 text-orange-400" />
-                  Upload Dish Cover GIF / PNG
-                </button>
-              </div>
-            )}
             {mediaError && <p className="text-xs text-rose-400 pt-1">{mediaError}</p>}
           </div>
 
@@ -569,12 +559,13 @@ export function DishDetailCookView({
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {adapted.ingredients.map((ing) => {
                 const checked = checkedIngIds.includes(ing.id);
+                const visual = getIngredientVisual(ing.name, ing.category);
                 return (
                   <button
                     key={ing.id}
                     type="button"
                     onClick={() => handleToggleIngredient(ing.id)}
-                    className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs transition cursor-pointer ${
+                    className={`flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2 text-left text-xs transition cursor-pointer ${
                       checked
                         ? 'border-emerald-500/30 bg-emerald-500/10 text-stone-400 line-through'
                         : ing.isBonus
@@ -582,7 +573,7 @@ export function DishDetailCookView({
                           : 'border-stone-800 bg-stone-950/60 text-stone-200 hover:border-stone-700'
                     }`}
                   >
-                    <span className="flex items-center gap-2 min-w-0">
+                    <span className="flex items-center gap-2.5 min-w-0">
                       <span
                         className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
                           checked
@@ -592,13 +583,22 @@ export function DishDetailCookView({
                       >
                         {checked && <Check className="h-3 w-3" />}
                       </span>
-                      <span className="truncate font-medium">
-                        {ing.name}
-                        {ing.isBonus && (
-                          <span className="ml-1.5 rounded bg-orange-500/20 px-1 text-[10px] text-orange-300">
-                            {macroMode}
-                          </span>
-                        )}
+                      <span
+                        title={visual.label}
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-base ${visual.bgClass} ${visual.borderClass}`}
+                      >
+                        {visual.emoji}
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium">
+                          {ing.name}
+                          {ing.isBonus && (
+                            <span className="ml-1.5 rounded bg-orange-500/20 px-1 text-[10px] text-orange-300">
+                              {macroMode}
+                            </span>
+                          )}
+                        </span>
+                        <span className="block text-[10px] text-stone-500">{visual.label}</span>
                       </span>
                     </span>
                     <span className="shrink-0 font-bold text-orange-300">{ing.displayAmount}</span>
@@ -713,6 +713,10 @@ export function DishDetailCookView({
                           {stepImg ? 'Replace GIF/PNG' : 'Add Step GIF/PNG'}
                         </button>
                       </div>
+                    </div>
+
+                    <div className="mt-2.5">
+                      <StepVisualScene step={st} />
                     </div>
 
                     <p className="mt-2.5 text-sm leading-relaxed text-stone-200">

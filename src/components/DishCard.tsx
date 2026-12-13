@@ -6,6 +6,7 @@ import {
   getMediaBadgeLabel,
   readImageFileAsDataUrl,
 } from '../utils/mediaUpload';
+import { getDishArtworkDataUri } from '../utils/dishArtwork';
 import { adaptDish } from '../utils/recipeEngine';
 
 interface DishCardProps {
@@ -32,8 +33,9 @@ export function DishCard({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadErr, setUploadErr] = useState('');
 
-  const displayImage = customImageUrl || dish.imageUrl;
-  const mediaBadge = getMediaBadgeLabel(displayImage);
+  const displayImage = customImageUrl || dish.imageUrl || getDishArtworkDataUri(dish);
+  const hasCustomOrPhoto = Boolean(customImageUrl || dish.imageUrl);
+  const mediaBadge = hasCustomOrPhoto ? getMediaBadgeLabel(displayImage) : 'PLATED';
 
   const dietBadgeColor =
     dish.diet === 'Vegan'
@@ -67,37 +69,36 @@ export function DishCard({
         }}
       />
 
-      {/* Dish Cover Image / GIF */}
-      {displayImage && (
-        <div
-          onClick={() => onSelect(dish)}
-          className="relative h-40 w-full overflow-hidden bg-stone-950 cursor-pointer border-b border-stone-800/80"
-        >
-          <img
-            src={displayImage}
-            alt={dish.name}
-            className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
-          />
-          <div className="absolute top-2 left-2 flex items-center gap-1.5">
-            {mediaBadge && (
-              <span className="rounded-md bg-stone-950/80 px-2 py-0.5 text-[10px] font-bold text-orange-300 backdrop-blur border border-orange-500/30">
-                {mediaBadge}
-              </span>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              fileInputRef.current?.click();
-            }}
-            className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg bg-stone-950/85 px-2.5 py-1 text-[10px] font-semibold text-stone-200 backdrop-blur hover:bg-orange-500 hover:text-stone-950 cursor-pointer"
-          >
-            <ImagePlus className="h-3 w-3" />
-            Change GIF/PNG
-          </button>
+      {/* Dish Cover Image / GIF / Plated Final Dish */}
+      <div
+        onClick={() => onSelect(dish)}
+        className="relative h-40 w-full overflow-hidden bg-stone-950 cursor-pointer border-b border-stone-800/80"
+      >
+        <img
+          src={displayImage}
+          alt={dish.name}
+          className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
+        />
+        <div className="absolute top-2 left-2 flex items-center gap-1.5">
+          {mediaBadge && (
+            <span className="rounded-md bg-stone-950/80 px-2 py-0.5 text-[10px] font-bold text-orange-300 backdrop-blur border border-orange-500/30">
+              {mediaBadge}
+            </span>
+          )}
         </div>
-      )}
+        <button
+          type="button"
+          aria-label={`Add GIF or PNG for ${dish.name}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            fileInputRef.current?.click();
+          }}
+          className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg bg-stone-950/85 px-2.5 py-1 text-[10px] font-semibold text-stone-200 backdrop-blur hover:bg-orange-500 hover:text-stone-950 cursor-pointer"
+        >
+          <ImagePlus className="h-3 w-3" />
+          {hasCustomOrPhoto ? 'Change GIF/PNG' : 'Add GIF/PNG'}
+        </button>
+      </div>
 
       <div className="p-4 flex flex-col flex-1 justify-between">
         <div>
@@ -123,20 +124,6 @@ export function DishCard({
             </div>
 
             <div className="flex items-center gap-1">
-              {!displayImage && (
-                <button
-                  type="button"
-                  title="Add dish GIF or PNG"
-                  aria-label={`Add GIF or PNG for ${dish.name}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    fileInputRef.current?.click();
-                  }}
-                  className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-800 hover:text-orange-300 cursor-pointer"
-                >
-                  <ImagePlus className="h-4 w-4" />
-                </button>
-              )}
               <button
                 type="button"
                 aria-label={isFavorite ? 'Remove favorite' : 'Add favorite'}
