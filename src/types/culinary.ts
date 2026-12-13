@@ -141,3 +141,33 @@ export interface FridgeScanResult {
   }[];
   quickCustomIdea: string;
 }
+
+export type HomeLayoutMode = 'bento' | 'editorial' | 'grid' | 'masonry' | 'compact';
+
+export type StudioPalette = 'saffron' | 'emerald' | 'crimson' | 'ivory';
+
+export type AppSection = 'atlas' | 'pantry';
+
+export type PantryCategoryId =
+  | 'vegetables'
+  | 'fruits'
+  | 'nuts'
+  | 'dals'
+  | 'grains'
+  | 'dairy'
+  | 'nonveg'
+  | 'vegan'
+  | 'spices'
+  | 'essentials';
+
+export interface PantryCatalogItem {
+  id: string;
+  name: string;
+  kannada: string;
+  kanglish: string;
+  hindi: string;
+  emoji: string;
+  category: PantryCategoryId;
+  aliases: string[];
+  dietTags: DietType[];
+}

@@ -118,12 +118,19 @@ export interface GenerateDishParams {
   state?: string;
   indiaZone?: IndiaZone;
   dietPreference?: DietType | 'Any';
+  pantryIngredients?: string[];
+  macroMode?: MacroMode;
   credential: ResolvedAiCredential;
   model?: string;
 }
 
 export async function generateRegionalDish(params: GenerateDishParams): Promise<Dish> {
   const model = params.model || 'gemini-4-hydrogen';
+
+  const safePantry = (params.pantryIngredients ?? [])
+    .map((item) => sanitizeUserText(item, 60))
+    .filter(Boolean)
+    .slice(0, 40);
 
   const regionPrompt = [
     params.continent ? `Continent: ${params.continent}` : '',
@@ -133,14 +140,24 @@ export async function generateRegionalDish(params: GenerateDishParams): Promise<
     params.dietPreference && params.dietPreference !== 'Any'
       ? `Diet preference: ${params.dietPreference}`
       : '',
+    params.macroMode && params.macroMode !== 'none'
+      ? `Optimize especially for macro mode: ${params.macroMode.toUpperCase()}`
+      : '',
   ]
     .filter(Boolean)
     .join(' | ');
 
+  const pantryConstraint =
+    safePantry.length > 0
+      ? `\nAvailable Kitchen Pantry Ingredients (PRIORITIZE using these exact items as core ingredients; keep extra staples minimal):\n- ${safePantry.join(', ')}`
+      : '';
+
+  const safeQuery = sanitizeUserText(params.query, 240);
+
   const prompt = `You are a master regional chef & culinary nutritionist covering every continent, country, and state on Earth, with extraordinary depth in Indian North, South, East, and West state cuisines.
 
-Create a deeply authentic, step-by-step recipe for: "${params.query}"
-${regionPrompt ? `Target Geography & Constraints: ${regionPrompt}` : ''}
+Create a deeply authentic, step-by-step recipe for: "${safeQuery}"
+${regionPrompt ? `Target Geography & Constraints: ${regionPrompt}` : ''}${pantryConstraint}
 
 Return STRICT VALID JSON matching this exact TypeScript shape (no markdown commentary):
 {

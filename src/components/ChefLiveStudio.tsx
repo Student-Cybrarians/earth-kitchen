@@ -62,12 +62,15 @@ export function ChefLiveStudio({
   onChefQuestion,
 }: ChefLiveStudioProps) {
   const [tab, setTab] = useState<'chat' | 'live'>('chat');
+  const makeWelcomeText = () =>
+    `Context loaded: **${dish.name}** (${dish.state}, ${dish.country}) · Mode: **${macroMode.toUpperCase()}** · ${servings} servings · Step ${currentStepIndex + 1}/${dish.steps.length}. Ask any ingredient, spice, or cooking doubt!`;
+
   const [messages, setMessages] = useState<ChatMessage[]>(() => [
     {
-      id: 'welcome',
+      id: `welcome-${dish.id}`,
       role: 'assistant',
       timestamp: Date.now(),
-      text: `Namaste! I'm tuned to **${dish.name}** (${dish.state}, ${dish.country}) in **${macroMode.toUpperCase()}** mode at **Step ${currentStepIndex + 1}**. Ask me any doubt, attach a photo, or open **Live Camera** so I can watch your stove!`,
+      text: makeWelcomeText(),
     },
   ]);
   const [input, setInput] = useState('');
@@ -97,17 +100,26 @@ export function ChefLiveStudio({
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const chatFileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Reset welcome context when dish changes
+  // Reset welcome context when dish changes, and sync macro/servings/step live
   useEffect(() => {
-    setMessages([
-      {
-        id: `welcome-${dish.id}`,
-        role: 'assistant',
-        timestamp: Date.now(),
-        text: `Context loaded: **${dish.name}** (${dish.state}, ${dish.country}) · Mode: **${macroMode.toUpperCase()}** · ${servings} servings. Ask any ingredient, spice, or cooking doubt!`,
-      },
-    ]);
-  }, [dish.id]);
+    setMessages((prev) => {
+      const welcomeId = `welcome-${dish.id}`;
+      const existing = prev.some((m) => m.id === welcomeId);
+      if (!existing) {
+        return [
+          {
+            id: welcomeId,
+            role: 'assistant',
+            timestamp: Date.now(),
+            text: makeWelcomeText(),
+          },
+        ];
+      }
+      return prev.map((m) =>
+        m.id === welcomeId ? { ...m, text: makeWelcomeText() } : m,
+      );
+    });
+  }, [dish.id, dish.name, dish.state, dish.country, dish.steps.length, macroMode, servings, currentStepIndex]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });

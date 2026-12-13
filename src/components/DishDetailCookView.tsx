@@ -881,7 +881,7 @@ export function DishDetailCookView({
 
         {/* Right 5 cols: Sticky Gemini Dish Chat + Live Camera */}
         <div className="lg:col-span-5">
-          <div className="lg:sticky lg:top-4">
+          <div className="lg:sticky lg:top-28">
             <ChefLiveStudio
               dish={dish}
               macroMode={macroMode}

@@ -1,12 +1,64 @@
 @import "tailwindcss";
 
 @layer base {
+  :root {
+    --ek-accent: #f97316;
+    --ek-accent-soft: rgba(249, 115, 22, 0.16);
+    --ek-glow-a: rgba(249, 115, 22, 0.14);
+    --ek-glow-b: rgba(16, 185, 129, 0.08);
+    --ek-bg: #0b0908;
+  }
+
+  [data-studio-palette='emerald'] {
+    --ek-accent: #10b981;
+    --ek-accent-soft: rgba(16, 185, 129, 0.16);
+    --ek-glow-a: rgba(16, 185, 129, 0.16);
+    --ek-glow-b: rgba(245, 158, 11, 0.09);
+    --ek-bg: #070d0b;
+  }
+
+  [data-studio-palette='crimson'] {
+    --ek-accent: #f43f5e;
+    --ek-accent-soft: rgba(244, 63, 94, 0.16);
+    --ek-glow-a: rgba(244, 63, 94, 0.15);
+    --ek-glow-b: rgba(249, 115, 22, 0.1);
+    --ek-bg: #0e0809;
+  }
+
+  [data-studio-palette='ivory'] {
+    --ek-accent: #d97706;
+    --ek-accent-soft: rgba(217, 119, 6, 0.18);
+    --ek-glow-a: rgba(251, 191, 36, 0.14);
+    --ek-glow-b: rgba(14, 165, 233, 0.09);
+    --ek-bg: #0f0e13;
+  }
+
   body {
-    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    background-color: #0c0a09;
+    font-family: 'Plus Jakarta Sans Variable', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: var(--ek-bg);
     color: #f5f5f4;
     margin: 0;
+    -webkit-font-smoothing: antialiased;
   }
+}
+
+.font-display {
+  font-family: 'Fraunces Variable', Georgia, 'Times New Roman', serif;
+  font-variation-settings: 'SOFT' 50, 'WONK' 1;
+}
+
+.ek-studio-bg {
+  background-color: var(--ek-bg);
+  background-image:
+    radial-gradient(60rem 32rem at 8% -5%, var(--ek-glow-a), transparent 60%),
+    radial-gradient(48rem 28rem at 92% 4%, var(--ek-glow-b), transparent 60%),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.015), transparent 220px);
+}
+
+.ek-glass {
+  background: rgba(18, 16, 15, 0.72);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
 }
 
 /* Kitchen-friendly custom scrollbars */
@@ -16,7 +68,7 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #1c1917;
+  background: #141210;
 }
 
 ::-webkit-scrollbar-thumb {
@@ -25,7 +77,7 @@
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #ea580c;
+  background: var(--ek-accent);
 }
 
 @media print {

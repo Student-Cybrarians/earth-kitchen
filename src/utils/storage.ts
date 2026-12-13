@@ -1,5 +1,12 @@
 import type { AuthPreference, GoogleAuthSession } from '../types/auth';
-import type { Dish, GroceryItem, MacroMode, SpiceLevel } from '../types/culinary';
+import type {
+  Dish,
+  GroceryItem,
+  HomeLayoutMode,
+  MacroMode,
+  SpiceLevel,
+  StudioPalette,
+} from '../types/culinary';
 import { sealSecret, unsealSecret } from './secureStorage';
 
 const KEYS = {
@@ -20,6 +27,10 @@ const KEYS = {
   autoCheckUpdates: 'ek_auto_check_updates',
   autoInstallUpdates: 'ek_auto_install_updates',
   lastUpdateCheck: 'ek_last_update_check',
+  homeLayout: 'ek_home_layout_v2',
+  studioPalette: 'ek_studio_palette_v2',
+  pantryIds: 'ek_pantry_selected_ids',
+  pantryCustom: 'ek_pantry_custom_items',
 };
 
 function safeRead<T>(key: string, fallback: T): T {
@@ -188,4 +199,28 @@ export const storage = {
     return raw ? Number(raw) || 0 : 0;
   },
   setLastUpdateCheck: (ts: number) => localStorage.setItem(KEYS.lastUpdateCheck, String(ts)),
+
+  getHomeLayout: (): HomeLayoutMode => {
+    const val = localStorage.getItem(KEYS.homeLayout) as HomeLayoutMode | null;
+    if (val && ['bento', 'editorial', 'grid', 'masonry', 'compact'].includes(val)) {
+      return val;
+    }
+    return 'bento';
+  },
+  setHomeLayout: (layout: HomeLayoutMode) => localStorage.setItem(KEYS.homeLayout, layout),
+
+  getStudioPalette: (): StudioPalette => {
+    const val = localStorage.getItem(KEYS.studioPalette) as StudioPalette | null;
+    if (val && ['saffron', 'emerald', 'crimson', 'ivory'].includes(val)) {
+      return val;
+    }
+    return 'saffron';
+  },
+  setStudioPalette: (palette: StudioPalette) => localStorage.setItem(KEYS.studioPalette, palette),
+
+  getPantryIds: (): string[] => safeRead<string[]>(KEYS.pantryIds, []),
+  setPantryIds: (ids: string[]) => safeWrite(KEYS.pantryIds, ids),
+
+  getPantryCustomItems: (): string[] => safeRead<string[]>(KEYS.pantryCustom, []),
+  setPantryCustomItems: (items: string[]) => safeWrite(KEYS.pantryCustom, items),
 };

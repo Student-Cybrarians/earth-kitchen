@@ -12,16 +12,20 @@ import {
   ShoppingCart,
   Sparkles,
   UserCircle2,
+  Utensils,
 } from 'lucide-react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { AiDishGeneratorModal } from './components/AiDishGeneratorModal';
 import { AtlasExplorer } from './components/AtlasExplorer';
+import { BentoHomeShowcase } from './components/BentoHomeShowcase';
 import { DishCard } from './components/DishCard';
 import { DishDetailCookView } from './components/DishDetailCookView';
 import { FridgeScannerModal } from './components/FridgeScannerModal';
 import { GroceryDrawer } from './components/GroceryDrawer';
 import { HistoryModal } from './components/HistoryModal';
+import { HomeLayoutSwitcher } from './components/HomeLayoutSwitcher';
 import { MacroToggleBar } from './components/MacroToggleBar';
+import { PantryExplorerView } from './components/PantryExplorerView';
 import { SettingsModal } from './components/SettingsModal';
 import { TimerDock } from './components/TimerDock';
 import { UpdateCenterModal } from './components/UpdateCenterModal';
@@ -43,13 +47,16 @@ import {
 import type { AuthPreference, GoogleAuthSession } from './types/auth';
 import type {
   ActiveTimer,
+  AppSection,
   ContinentId,
   DietType,
   Dish,
   GroceryItem,
+  HomeLayoutMode,
   IndiaZone,
   MacroMode,
   SpiceLevel,
+  StudioPalette,
 } from './types/culinary';
 import {
   getActiveUserIdentity,
@@ -109,7 +116,14 @@ export function App() {
   const [macroMode, setMacroMode] = useState<MacroMode>(() => storage.getMacroMode());
   const [spiceLevel, setSpiceLevel] = useState<SpiceLevel>(() => storage.getSpiceLevel());
 
-  // Navigation & filters
+  // Navigation & layout studio filters
+  const [activeSection, setActiveSection] = useState<AppSection>('atlas');
+  const [homeLayout, setHomeLayout] = useState<HomeLayoutMode>(() => storage.getHomeLayout());
+  const [studioPalette, setStudioPalette] = useState<StudioPalette>(() => storage.getStudioPalette());
+  const [pantryIds, setPantryIds] = useState<string[]>(() => storage.getPantryIds());
+  const [pantryCustom, setPantryCustom] = useState<string[]>(() => storage.getPantryCustomItems());
+  const [pantryInventLoading, setPantryInventLoading] = useState(false);
+
   const [selectedDish, setSelectedDish] = useState<Dish | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedContinent, setSelectedContinent] = useState<ContinentId | 'All'>('All');
@@ -571,34 +585,161 @@ export function App() {
     }
   };
 
+  const handleTogglePantryId = (id: string) => {
+    setPantryIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+      storage.setPantryIds(next);
+      return next;
+    });
+  };
+
+  const handleSetPantryPreset = (ids: string[]) => {
+    setPantryIds(ids);
+    storage.setPantryIds(ids);
+  };
+
+  const handleAddCustomPantryItem = (name: string) => {
+    setPantryCustom((prev) => {
+      if (prev.some((x) => x.toLowerCase() === name.toLowerCase())) return prev;
+      const next = [...prev, name];
+      storage.setPantryCustomItems(next);
+      return next;
+    });
+  };
+
+  const handleRemoveCustomPantryItem = (name: string) => {
+    setPantryCustom((prev) => {
+      const next = prev.filter((x) => x !== name);
+      storage.setPantryCustomItems(next);
+      return next;
+    });
+  };
+
+  const handleClearPantry = () => {
+    setPantryIds([]);
+    setPantryCustom([]);
+    storage.setPantryIds([]);
+    storage.setPantryCustomItems([]);
+  };
+
+  const handleInventRecipeFromPantry = async (
+    ingredientLabels: string[],
+    diet: DietType | 'All',
+  ) => {
+    if (resolvedCredential.mode === 'none') {
+      setSettingsOpen(true);
+      return;
+    }
+    if (ingredientLabels.length === 0) return;
+    setPantryInventLoading(true);
+    try {
+      const dish = await generateRegionalDish({
+        query: `Chef Signature Recipe made with ${ingredientLabels.slice(0, 6).join(', ')}`,
+        dietPreference: diet === 'All' ? 'Any' : diet,
+        pantryIngredients: ingredientLabels,
+        macroMode,
+        credential: resolvedCredential,
+        model: textModel,
+      });
+      setSavedDishes(storage.saveDish(dish));
+      logUserHistory('ai_dish_generated', {
+        dish,
+        detail: `Invented from Pantry Basket (${ingredientLabels.length} ingredients)`,
+      });
+      openDish(dish);
+    } catch {
+      setAiPrefill({ query: `Recipe using ${ingredientLabels.slice(0, 5).join(', ')}` });
+      setAiModalOpen(true);
+    } finally {
+      setPantryInventLoading(false);
+    }
+  };
+
   const activeGroceryCount = groceryItems.filter((i) => !i.checked).length;
+  const totalPantryCount = pantryIds.length + pantryCustom.length;
 
   return (
-    <div className="min-h-screen bg-stone-950 text-stone-100 flex flex-col">
-      {/* Sticky Header */}
-      <header className="sticky top-0 z-30 border-b border-stone-800/80 bg-stone-950/90 backdrop-blur-md no-print">
+    <div
+      data-studio-palette={studioPalette}
+      className="ek-studio-bg min-h-screen text-stone-100 flex flex-col pb-20 md:pb-0"
+    >
+      {/* Glassmorphic Studio Header */}
+      <header className="sticky top-0 z-30 border-b border-stone-800/80 ek-glass no-print">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <button
-            type="button"
-            onClick={() => setSelectedDish(null)}
-            className="flex items-center gap-2.5 text-left cursor-pointer"
-          >
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-orange-500 to-amber-500 text-stone-950 shadow-md shadow-orange-500/20">
-              <ChefHat className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="text-base font-extrabold tracking-tight text-stone-50">
-                EarthKitchen
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedDish(null);
+                setActiveSection('atlas');
+              }}
+              className="flex items-center gap-2.5 text-left cursor-pointer"
+            >
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-orange-500 to-amber-500 text-stone-950 shadow-md shadow-orange-500/20">
+                <ChefHat className="h-5 w-5" />
               </div>
-              <div className="text-[10px] text-stone-400 leading-tight">
-                ಅರ್ಥ್‌ಕಿಚನ್ · EarthKitchen (Namma Aduge) · अर्थकिचन
+              <div>
+                <div className="font-display text-base font-extrabold tracking-tight text-stone-50">
+                  EarthKitchen
+                </div>
+                <div className="text-[10px] text-stone-400 leading-tight">
+                  ಅರ್ಥ್‌ಕಿಚನ್ · EarthKitchen (Namma Aduge) · अर्थकिचन
+                </div>
               </div>
-            </div>
-          </button>
+            </button>
+
+            {/* Primary Menu Switcher (Atlas Home vs Dedicated Pantry Page) */}
+            <nav
+              aria-label="Primary App Navigation"
+              className="hidden md:inline-flex items-center gap-1 rounded-2xl border border-stone-800/90 bg-stone-900/90 p-1"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedDish(null);
+                  setActiveSection('atlas');
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                  activeSection === 'atlas' && !selectedDish
+                    ? 'bg-orange-500 text-stone-950 shadow-sm'
+                    : 'text-stone-300 hover:text-white'
+                }`}
+              >
+                <Globe2 className="h-3.5 w-3.5" />
+                Culinary Atlas
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedDish(null);
+                  setActiveSection('pantry');
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                  activeSection === 'pantry' && !selectedDish
+                    ? 'bg-emerald-500 text-stone-950 shadow-sm'
+                    : 'text-stone-300 hover:text-white'
+                }`}
+              >
+                <Utensils className="h-3.5 w-3.5" />
+                Pantry Menu
+                {totalPantryCount > 0 && (
+                  <span
+                    className={`rounded-full px-1.5 py-0.2 text-[10px] font-extrabold ${
+                      activeSection === 'pantry' && !selectedDish
+                        ? 'bg-stone-950 text-emerald-300'
+                        : 'bg-emerald-500/20 text-emerald-300'
+                    }`}
+                  >
+                    {totalPantryCount}
+                  </span>
+                )}
+              </button>
+            </nav>
+          </div>
 
           {/* Search input on atlas view */}
-          {!selectedDish && (
-            <div className="order-3 w-full md:order-2 md:w-auto md:flex-1 md:max-w-md">
+          {!selectedDish && activeSection === 'atlas' && (
+            <div className="order-3 w-full md:order-2 md:w-auto md:flex-1 md:max-w-sm">
               <div className="relative flex items-center">
                 <Search className="pointer-events-none absolute left-3 h-4 w-4 text-stone-500" />
                 <input
@@ -738,8 +879,68 @@ export function App() {
               logUserHistory(eventType, { dish: selectedDish, detail })
             }
           />
+        ) : activeSection === 'pantry' ? (
+          <PantryExplorerView
+            dishes={allLocalDishes}
+            selectedIds={pantryIds}
+            customItems={pantryCustom}
+            onToggleId={handleTogglePantryId}
+            onSetPreset={handleSetPantryPreset}
+            onAddCustomItem={handleAddCustomPantryItem}
+            onRemoveCustomItem={handleRemoveCustomPantryItem}
+            onClearAll={handleClearPantry}
+            macroMode={macroMode}
+            onChangeMacro={handleChangeMacro}
+            spiceLevel={spiceLevel}
+            onChangeSpice={handleChangeSpice}
+            realDishPhotos={realDishPhotos}
+            onSelectDish={openDish}
+            onAddToGrocery={handleAddToGrocery}
+            onInventRecipeFromPantry={(items, diet) =>
+              void handleInventRecipeFromPantry(items, diet)
+            }
+            inventLoading={pantryInventLoading}
+          />
         ) : (
           <div className="space-y-6">
+            {/* Editorial Studio Masthead & Layout Switcher */}
+            <section className="rounded-3xl border border-stone-800/80 bg-stone-900/45 p-5 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-end justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="text-[10px] font-bold uppercase tracking-[0.22em] text-orange-400">
+                    The Global &amp; Indian Culinary Atlas · v{APP_VERSION}
+                  </div>
+                  <h1 className="font-display text-2xl sm:text-4xl font-bold text-stone-50 tracking-tight">
+                    Cook Every State, Continent &amp; Kitchen Classic
+                  </h1>
+                  <p className="text-xs sm:text-sm text-stone-400">
+                    Switch viewing layouts anytime or open the{' '}
+                    <button
+                      type="button"
+                      onClick={() => setActiveSection('pantry')}
+                      className="font-bold text-emerald-300 underline decoration-emerald-500/40 underline-offset-4 hover:text-emerald-200 cursor-pointer"
+                    >
+                      Pantry Menu
+                    </button>{' '}
+                    to cook directly from ingredients on your counter.
+                  </p>
+                </div>
+              </div>
+
+              <HomeLayoutSwitcher
+                layout={homeLayout}
+                onChangeLayout={(next) => {
+                  setHomeLayout(next);
+                  storage.setHomeLayout(next);
+                }}
+                palette={studioPalette}
+                onChangePalette={(next) => {
+                  setStudioPalette(next);
+                  storage.setStudioPalette(next);
+                }}
+              />
+            </section>
+
             {/* Global Macro Bar & Diet Pills */}
             <div className="flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-stone-800/80 bg-stone-900/40 p-4">
               <MacroToggleBar
@@ -833,7 +1034,7 @@ export function App() {
               )}
             </div>
 
-            {/* Dish Grid */}
+            {/* Dynamic Home Dish Showcase Across 5 Distinct Layouts */}
             {filteredDishes.length === 0 ? (
               <div className="rounded-2xl border border-stone-800 bg-stone-900/50 p-8 text-center space-y-3">
                 <p className="text-sm font-semibold text-stone-200">
@@ -860,9 +1061,34 @@ export function App() {
                   Generate Dish with AI Chef
                 </button>
               </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {filteredDishes.map((dish) => (
+            ) : homeLayout === 'bento' ? (
+              <BentoHomeShowcase
+                dishes={filteredDishes}
+                mediaMap={mediaMap}
+                realDishPhotos={realDishPhotos}
+                macroMode={macroMode}
+                spiceLevel={spiceLevel}
+                favorites={favorites}
+                pantryCount={totalPantryCount}
+                selectedIndiaZone={selectedIndiaZone}
+                onToggleFavorite={handleToggleFavorite}
+                onSelectDish={openDish}
+                onUploadDishMedia={handleUploadDishMedia}
+                onOpenPantry={() => setActiveSection('pantry')}
+                onSelectIndiaZone={(zone) => {
+                  setSelectedContinent('Asia');
+                  setSelectedCountry('India');
+                  setSelectedState('All');
+                  setSelectedIndiaZone(zone);
+                }}
+                onOpenAiChef={() => {
+                  setAiPrefill(undefined);
+                  setAiModalOpen(true);
+                }}
+              />
+            ) : homeLayout === 'editorial' ? (
+              <div className="space-y-4">
+                {filteredDishes.map((dish, idx) => (
                   <DishCard
                     key={dish.id}
                     dish={dish}
@@ -870,6 +1096,62 @@ export function App() {
                     realImageUrl={realDishPhotos[dish.id]}
                     macroMode={macroMode}
                     isFavorite={favorites.includes(dish.id)}
+                    variant="editorial"
+                    index={idx}
+                    onToggleFavorite={handleToggleFavorite}
+                    onSelect={openDish}
+                    onUploadDishMedia={handleUploadDishMedia}
+                  />
+                ))}
+              </div>
+            ) : homeLayout === 'masonry' ? (
+              <div className="columns-1 sm:columns-2 lg:columns-3 gap-4">
+                {filteredDishes.map((dish, idx) => (
+                  <DishCard
+                    key={dish.id}
+                    dish={dish}
+                    customImageUrl={mediaMap[dishCoverKey(dish.id)]}
+                    realImageUrl={realDishPhotos[dish.id]}
+                    macroMode={macroMode}
+                    isFavorite={favorites.includes(dish.id)}
+                    variant="masonry"
+                    index={idx}
+                    onToggleFavorite={handleToggleFavorite}
+                    onSelect={openDish}
+                    onUploadDishMedia={handleUploadDishMedia}
+                  />
+                ))}
+              </div>
+            ) : homeLayout === 'compact' ? (
+              <div className="space-y-2.5">
+                {filteredDishes.map((dish, idx) => (
+                  <DishCard
+                    key={dish.id}
+                    dish={dish}
+                    customImageUrl={mediaMap[dishCoverKey(dish.id)]}
+                    realImageUrl={realDishPhotos[dish.id]}
+                    macroMode={macroMode}
+                    isFavorite={favorites.includes(dish.id)}
+                    variant="compact"
+                    index={idx}
+                    onToggleFavorite={handleToggleFavorite}
+                    onSelect={openDish}
+                    onUploadDishMedia={handleUploadDishMedia}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {filteredDishes.map((dish, idx) => (
+                  <DishCard
+                    key={dish.id}
+                    dish={dish}
+                    customImageUrl={mediaMap[dishCoverKey(dish.id)]}
+                    realImageUrl={realDishPhotos[dish.id]}
+                    macroMode={macroMode}
+                    isFavorite={favorites.includes(dish.id)}
+                    variant="grid"
+                    index={idx}
                     onToggleFavorite={handleToggleFavorite}
                     onSelect={openDish}
                     onUploadDishMedia={handleUploadDishMedia}
@@ -880,6 +1162,62 @@ export function App() {
           </div>
         )}
       </main>
+
+      {/* Mobile Floating Menu Navigation Bar */}
+      <nav
+        aria-label="Mobile Navigation"
+        className="md:hidden fixed bottom-2.5 inset-x-3 z-30 ek-glass rounded-2xl border border-stone-800/90 p-1.5 flex items-center justify-around shadow-2xl no-print"
+      >
+        <button
+          type="button"
+          onClick={() => {
+            setSelectedDish(null);
+            setActiveSection('atlas');
+          }}
+          className={`flex flex-col items-center gap-0.5 rounded-xl px-3 py-1.5 text-[10px] font-bold cursor-pointer ${
+            activeSection === 'atlas' && !selectedDish
+              ? 'bg-orange-500 text-stone-950'
+              : 'text-stone-300'
+          }`}
+        >
+          <Globe2 className="h-4 w-4" />
+          Atlas
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setSelectedDish(null);
+            setActiveSection('pantry');
+          }}
+          className={`relative flex flex-col items-center gap-0.5 rounded-xl px-3 py-1.5 text-[10px] font-bold cursor-pointer ${
+            activeSection === 'pantry' && !selectedDish
+              ? 'bg-emerald-500 text-stone-950'
+              : 'text-stone-300'
+          }`}
+        >
+          <Utensils className="h-4 w-4" />
+          Pantry{totalPantryCount > 0 ? ` (${totalPantryCount})` : ''}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setAiPrefill(undefined);
+            setAiModalOpen(true);
+          }}
+          className="flex flex-col items-center gap-0.5 rounded-xl px-3 py-1.5 text-[10px] font-bold text-amber-300 cursor-pointer"
+        >
+          <Sparkles className="h-4 w-4" />
+          AI Chef
+        </button>
+        <button
+          type="button"
+          onClick={() => setHistoryOpen(true)}
+          className="flex flex-col items-center gap-0.5 rounded-xl px-3 py-1.5 text-[10px] font-bold text-stone-300 cursor-pointer"
+        >
+          <History className="h-4 w-4" />
+          History
+        </button>
+      </nav>
 
       {/* Modals & Floating Docks */}
       <TimerDock
