@@ -10,6 +10,7 @@ export interface GitHubReleaseAsset {
   name: string;
   browser_download_url: string;
   size: number;
+  digest?: string;
 }
 
 export interface GitHubReleasePayload {
@@ -121,9 +122,14 @@ export async function checkGitHubReleaseUpdate(): Promise<UpdateCheckResult> {
     const data = (await res.json()) as GitHubReleasePayload;
     const latestVersion = data.tag_name.replace(/^v/i, '');
     const apkAsset = selectBestApkAsset(data.assets ?? []);
-    const sha256Expected = apkAsset
-      ? await parseSha256ForAsset(data.assets ?? [], apkAsset.name)
+    const digestSha = apkAsset?.digest?.startsWith('sha256:')
+      ? apkAsset.digest.slice('sha256:'.length).toLowerCase()
       : undefined;
+    const sha256Expected =
+      digestSha ??
+      (apkAsset && isNativeAndroid()
+        ? await parseSha256ForAsset(data.assets ?? [], apkAsset.name)
+        : undefined);
 
     const hasUpdate = isNewerVersion(latestVersion, APP_VERSION);
 

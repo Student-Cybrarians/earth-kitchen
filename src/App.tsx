@@ -45,6 +45,12 @@ import type {
   MacroMode,
   SpiceLevel,
 } from './types/culinary';
+import {
+  dishCoverKey,
+  dishStepKey,
+  mediaStorage,
+  type MediaMap,
+} from './utils/mediaStorage';
 import { storage } from './utils/storage';
 
 function playTimerChime() {
@@ -84,6 +90,7 @@ export function App() {
   const [savedDishes, setSavedDishes] = useState<Dish[]>(() => storage.getSavedDishes());
   const [favorites, setFavorites] = useState<string[]>(() => storage.getFavorites());
   const [groceryItems, setGroceryItems] = useState<GroceryItem[]>(() => storage.getGroceryList());
+  const [mediaMap, setMediaMap] = useState<MediaMap>({});
   const [macroMode, setMacroMode] = useState<MacroMode>(() => storage.getMacroMode());
   const [spiceLevel, setSpiceLevel] = useState<SpiceLevel>(() => storage.getSpiceLevel());
 
@@ -138,6 +145,42 @@ export function App() {
 
   // Multi-timer engine
   const [timers, setTimers] = useState<ActiveTimer[]>([]);
+
+  useEffect(() => {
+    void mediaStorage.getAll().then(setMediaMap);
+  }, []);
+
+  const handleUploadDishMedia = (dishId: string, dataUrl: string) => {
+    const key = dishCoverKey(dishId);
+    setMediaMap((prev) => ({ ...prev, [key]: dataUrl }));
+    void mediaStorage.setItem(key, dataUrl);
+  };
+
+  const handleRemoveDishMedia = (dishId: string) => {
+    const key = dishCoverKey(dishId);
+    setMediaMap((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    void mediaStorage.removeItem(key);
+  };
+
+  const handleUploadStepMedia = (dishId: string, stepNumber: number, dataUrl: string) => {
+    const key = dishStepKey(dishId, stepNumber);
+    setMediaMap((prev) => ({ ...prev, [key]: dataUrl }));
+    void mediaStorage.setItem(key, dataUrl);
+  };
+
+  const handleRemoveStepMedia = (dishId: string, stepNumber: number) => {
+    const key = dishStepKey(dishId, stepNumber);
+    setMediaMap((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    void mediaStorage.removeItem(key);
+  };
 
   const handleInstallApkUpdate = useCallback(async (overrideResult?: UpdateCheckResult) => {
     const target = overrideResult ?? releaseCheckRef.current;
@@ -530,6 +573,7 @@ export function App() {
         {selectedDish ? (
           <DishDetailCookView
             dish={selectedDish}
+            mediaMap={mediaMap}
             macroMode={macroMode}
             onChangeMacro={handleChangeMacro}
             spiceLevel={spiceLevel}
@@ -539,6 +583,10 @@ export function App() {
             onBack={() => setSelectedDish(null)}
             onAddToGrocery={handleAddToGrocery}
             onStartTimer={handleStartTimer}
+            onUploadDishMedia={handleUploadDishMedia}
+            onRemoveDishMedia={handleRemoveDishMedia}
+            onUploadStepMedia={handleUploadStepMedia}
+            onRemoveStepMedia={handleRemoveStepMedia}
             credential={resolvedCredential}
             textModel={textModel}
             liveModel={liveModel}
@@ -672,10 +720,12 @@ export function App() {
                   <DishCard
                     key={dish.id}
                     dish={dish}
+                    customImageUrl={mediaMap[dishCoverKey(dish.id)]}
                     macroMode={macroMode}
                     isFavorite={favorites.includes(dish.id)}
                     onToggleFavorite={handleToggleFavorite}
                     onSelect={(d) => setSelectedDish(d)}
+                    onUploadDishMedia={handleUploadDishMedia}
                   />
                 ))}
               </div>

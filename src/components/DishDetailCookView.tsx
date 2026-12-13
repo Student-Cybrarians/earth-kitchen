@@ -7,17 +7,25 @@ import {
   Clock,
   Flame,
   Heart,
+  ImagePlus,
   Mic,
   MicOff,
   ShoppingCart,
   Sparkles,
   Sun,
   Timer,
+  Trash2,
   UtensilsCrossed,
   Volume2,
 } from 'lucide-react';
 import type { ResolvedAiCredential } from '../types/auth';
 import type { Dish, GroceryItem, MacroMode, SpiceLevel } from '../types/culinary';
+import { dishCoverKey, dishStepKey, type MediaMap } from '../utils/mediaStorage';
+import {
+  ACCEPTED_IMAGE_INPUT,
+  getMediaBadgeLabel,
+  readImageFileAsDataUrl,
+} from '../utils/mediaUpload';
 import { adaptDish } from '../utils/recipeEngine';
 import { storage } from '../utils/storage';
 import { ChefLiveStudio } from './ChefLiveStudio';
@@ -25,6 +33,7 @@ import { MacroToggleBar } from './MacroToggleBar';
 
 interface DishDetailCookViewProps {
   dish: Dish;
+  mediaMap: MediaMap;
   macroMode: MacroMode;
   onChangeMacro: (m: MacroMode) => void;
   spiceLevel: SpiceLevel;
@@ -34,6 +43,10 @@ interface DishDetailCookViewProps {
   onBack: () => void;
   onAddToGrocery: (items: Omit<GroceryItem, 'id' | 'checked'>[]) => void;
   onStartTimer: (label: string, dishName: string, seconds: number) => void;
+  onUploadDishMedia: (dishId: string, dataUrl: string) => void;
+  onRemoveDishMedia: (dishId: string) => void;
+  onUploadStepMedia: (dishId: string, stepNumber: number, dataUrl: string) => void;
+  onRemoveStepMedia: (dishId: string, stepNumber: number) => void;
   credential: ResolvedAiCredential;
   textModel: string;
   liveModel: string;
@@ -42,6 +55,7 @@ interface DishDetailCookViewProps {
 
 export function DishDetailCookView({
   dish,
+  mediaMap,
   macroMode,
   onChangeMacro,
   spiceLevel,
@@ -51,6 +65,10 @@ export function DishDetailCookView({
   onBack,
   onAddToGrocery,
   onStartTimer,
+  onUploadDishMedia,
+  onRemoveDishMedia,
+  onUploadStepMedia,
+  onRemoveStepMedia,
   credential,
   textModel,
   liveModel,
@@ -65,9 +83,17 @@ export function DishDetailCookView({
   const [voiceTranscript, setVoiceTranscript] = useState('');
   const [note, setNote] = useState(() => storage.getDishNote(dish.id));
   const [addedFeedback, setAddedFeedback] = useState(false);
+  const [mediaError, setMediaError] = useState('');
 
+  const dishMediaInputRef = useRef<HTMLInputElement | null>(null);
+  const stepMediaInputRef = useRef<HTMLInputElement | null>(null);
+  const targetStepForUploadRef = useRef<number>(1);
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
+
+  const customDishCover = mediaMap[dishCoverKey(dish.id)];
+  const dishHeroImage = customDishCover || dish.imageUrl;
+  const dishMediaBadge = getMediaBadgeLabel(dishHeroImage);
 
   useEffect(() => {
     setServings(dish.baseServings);
@@ -278,6 +304,75 @@ export function DishDetailCookView({
 
       {/* Dish Hero */}
       <section className="rounded-2xl border border-stone-800 bg-gradient-to-br from-stone-900 via-stone-900 to-orange-950/20 p-5 sm:p-6 space-y-4">
+        <input
+          ref={dishMediaInputRef}
+          type="file"
+          accept={ACCEPTED_IMAGE_INPUT}
+          className="hidden"
+          aria-label="Upload dish cover GIF or PNG"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (!file) return;
+            setMediaError('');
+            void readImageFileAsDataUrl(file)
+              .then((url) => onUploadDishMedia(dish.id, url))
+              .catch((err) => setMediaError(err instanceof Error ? err.message : 'Upload failed'));
+          }}
+        />
+        <input
+          ref={stepMediaInputRef}
+          type="file"
+          accept={ACCEPTED_IMAGE_INPUT}
+          className="hidden"
+          aria-label="Upload recipe step GIF or PNG"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (!file) return;
+            const stepNum = targetStepForUploadRef.current;
+            setMediaError('');
+            void readImageFileAsDataUrl(file)
+              .then((url) => onUploadStepMedia(dish.id, stepNum, url))
+              .catch((err) => setMediaError(err instanceof Error ? err.message : 'Upload failed'));
+          }}
+        />
+
+        {dishHeroImage && (
+          <div className="relative max-h-72 w-full overflow-hidden rounded-xl border border-stone-800 bg-stone-950">
+            <img
+              src={dishHeroImage}
+              alt={dish.name}
+              className="max-h-72 w-full object-cover"
+            />
+            {dishMediaBadge && (
+              <span className="absolute top-2.5 left-2.5 rounded-md bg-stone-950/85 px-2.5 py-0.5 text-[11px] font-bold text-orange-300 border border-orange-500/30 backdrop-blur">
+                {dishMediaBadge}
+              </span>
+            )}
+            <div className="absolute bottom-2.5 right-2.5 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => dishMediaInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-stone-950/85 px-3 py-1.5 text-xs font-semibold text-stone-100 hover:bg-orange-500 hover:text-stone-950 cursor-pointer backdrop-blur"
+              >
+                <ImagePlus className="h-3.5 w-3.5" />
+                Replace GIF/PNG
+              </button>
+              {customDishCover && (
+                <button
+                  type="button"
+                  onClick={() => onRemoveDishMedia(dish.id)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-rose-950/90 px-2.5 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-800 cursor-pointer backdrop-blur"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Remove
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1.5 max-w-2xl">
             <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-orange-400">
@@ -300,6 +395,19 @@ export function DishDetailCookView({
             </h1>
             <p className="text-sm text-stone-300">{dish.tagline}</p>
             <p className="text-xs leading-relaxed text-stone-400 pt-1">{dish.culturalStory}</p>
+            {!dishHeroImage && (
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => dishMediaInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-950/80 px-3 py-1.5 text-xs font-semibold text-stone-200 hover:border-orange-400 hover:text-orange-300 cursor-pointer"
+                >
+                  <ImagePlus className="h-3.5 w-3.5 text-orange-400" />
+                  Upload Dish Cover GIF / PNG
+                </button>
+              </div>
+            )}
+            {mediaError && <p className="text-xs text-rose-400 pt-1">{mediaError}</p>}
           </div>
 
           {/* Flavor DNA */}
@@ -531,6 +639,9 @@ export function DishDetailCookView({
               {dish.steps.map((st, idx) => {
                 const isActive = idx === currentStepIdx;
                 const isDone = completedSteps.includes(st.stepNumber);
+                const customStepImg = mediaMap[dishStepKey(dish.id, st.stepNumber)];
+                const stepImg = customStepImg || st.mediaUrl;
+                const stepBadge = getMediaBadgeLabel(stepImg);
                 return (
                   <div
                     key={st.stepNumber}
@@ -571,7 +682,7 @@ export function DishDetailCookView({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="inline-flex items-center gap-1 rounded-full bg-stone-800 px-2.5 py-0.5 text-[11px] font-medium text-rose-300">
                           <Flame className="h-3 w-3" />
                           {st.heat} Heat
@@ -589,12 +700,52 @@ export function DishDetailCookView({
                             {Math.max(1, Math.round(st.durationSeconds / 60))}m Timer
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            targetStepForUploadRef.current = st.stepNumber;
+                            stepMediaInputRef.current?.click();
+                          }}
+                          className="inline-flex items-center gap-1 rounded-full border border-stone-700 bg-stone-900 px-2.5 py-0.5 text-[11px] font-semibold text-stone-300 hover:border-orange-400 hover:text-orange-200 cursor-pointer"
+                        >
+                          <ImagePlus className="h-3 w-3" />
+                          {stepImg ? 'Replace GIF/PNG' : 'Add Step GIF/PNG'}
+                        </button>
                       </div>
                     </div>
 
                     <p className="mt-2.5 text-sm leading-relaxed text-stone-200">
                       {st.instruction}
                     </p>
+
+                    {stepImg && (
+                      <div className="relative mt-3 overflow-hidden rounded-xl border border-stone-800 bg-stone-900">
+                        <img
+                          src={stepImg}
+                          alt={`Step ${st.stepNumber}: ${st.title}`}
+                          className="max-h-64 w-full object-contain bg-stone-950"
+                        />
+                        {stepBadge && (
+                          <span className="absolute top-2 left-2 rounded bg-stone-950/85 px-2 py-0.5 text-[10px] font-bold text-orange-300 border border-orange-500/30">
+                            {stepBadge}
+                          </span>
+                        )}
+                        {customStepImg && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onRemoveStepMedia(dish.id, st.stepNumber);
+                            }}
+                            className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-lg bg-rose-950/90 px-2 py-1 text-[10px] font-semibold text-rose-200 hover:bg-rose-800 cursor-pointer"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    )}
 
                     <div className="mt-3 rounded-xl bg-stone-900/90 border border-stone-800/80 px-3 py-2 text-xs text-amber-200">
                       <strong>Sensory Cue:</strong> {st.sensoryCue}

@@ -43,6 +43,7 @@ export interface CookingStep {
   durationSeconds?: number;
   sensoryCue: string;
   tip?: string;
+  mediaUrl?: string;
 }
 
 export interface MacroNutrition {
@@ -100,6 +101,7 @@ export interface Dish {
   culturalStory: string;
   source: 'curated' | 'ai-generated' | 'themealdb';
   accentColor: string;
+  imageUrl?: string;
 }
 
 export interface GroceryItem {
@@ -117,6 +119,7 @@ export interface ChatMessage {
   text: string;
   timestamp: number;
   imageDataUrl?: string;
+  imageName?: string;
 }
 
 export interface ActiveTimer {

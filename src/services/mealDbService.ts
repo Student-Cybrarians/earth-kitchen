@@ -140,6 +140,7 @@ export async function searchTheMealDb(query: string): Promise<Dish[]> {
       culturalStory: `Imported live from TheMealDB open culinary catalog (${meal.strArea} · ${meal.strCategory}). Use Gemini AI Chef anytime for regional state deep-dives or substitutions.`,
       source: 'themealdb',
       accentColor: '#EA580C',
+      imageUrl: meal.strMealThumb || undefined,
     };
   });
 }

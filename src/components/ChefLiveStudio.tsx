@@ -3,6 +3,7 @@ import {
   Camera,
   CameraOff,
   Eye,
+  ImagePlus,
   MessageSquare,
   Mic,
   MicOff,
@@ -12,6 +13,7 @@ import {
   Sparkles,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { GeminiLiveSession } from '../services/geminiLiveClient';
 import {
@@ -21,6 +23,11 @@ import {
 } from '../services/geminiService';
 import type { ResolvedAiCredential } from '../types/auth';
 import type { ChatMessage, Dish, MacroMode, SpiceLevel } from '../types/culinary';
+import {
+  ACCEPTED_IMAGE_INPUT,
+  getMediaBadgeLabel,
+  readImageFileAsDataUrl,
+} from '../utils/mediaUpload';
 
 interface ChefLiveStudioProps {
   dish: Dish;
@@ -62,6 +69,11 @@ export function ChefLiveStudio({
     },
   ]);
   const [input, setInput] = useState('');
+  const [pendingAttachment, setPendingAttachment] = useState<{
+    dataUrl: string;
+    name: string;
+  } | null>(null);
+  const [attachmentError, setAttachmentError] = useState('');
   const [loading, setLoading] = useState(false);
   const [speakReplies, setSpeakReplies] = useState(false);
 
@@ -81,6 +93,7 @@ export function ChefLiveStudio({
   const streamRef = useRef<MediaStream | null>(null);
   const liveSessionRef = useRef<GeminiLiveSession | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const chatFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Reset welcome context when dish changes
   useEffect(() => {
@@ -207,23 +220,28 @@ export function ChefLiveStudio({
 
   const handleSendChat = async (questionText?: string, attachFrame = false) => {
     const q = (questionText ?? input).trim();
-    if (!q || loading) return;
+    const attachedImage = pendingAttachment;
+    if ((!q && !attachedImage) || loading) return;
     if (credential.mode === 'none') {
       onOpenSettings();
       return;
     }
 
-    const frame = attachFrame ? captureFrameBase64() ?? undefined : undefined;
+    const effectiveQuestion = q || 'Inspect this attached image for this cooking step.';
+    const frame = attachedImage?.dataUrl ?? (attachFrame ? captureFrameBase64() ?? undefined : undefined);
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
       role: 'user',
-      text: q,
+      text: effectiveQuestion,
       timestamp: Date.now(),
       imageDataUrl: frame,
+      imageName: attachedImage?.name,
     };
 
     setMessages((prev) => [...prev, userMsg]);
     if (!questionText) setInput('');
+    setPendingAttachment(null);
+    setAttachmentError('');
     setLoading(true);
 
     try {
@@ -234,7 +252,7 @@ export function ChefLiveStudio({
         spiceLevel,
         currentStepIndex,
         history: messages,
-        question: q,
+        question: effectiveQuestion,
         imageBase64: frame,
         credential,
         model: textModel,
@@ -564,11 +582,18 @@ export function ChefLiveStudio({
               }`}
             >
               {m.imageDataUrl && (
-                <img
-                  src={m.imageDataUrl}
-                  alt="Captured stove frame"
-                  className="mb-2 max-h-32 rounded-lg object-cover"
-                />
+                <div className="mb-2 space-y-1">
+                  <img
+                    src={m.imageDataUrl}
+                    alt={m.imageName || 'Attached image'}
+                    className="max-h-44 rounded-lg object-contain bg-stone-950/60"
+                  />
+                  {m.imageName && (
+                    <div className="text-[10px] opacity-75">
+                      {getMediaBadgeLabel(m.imageDataUrl)} · {m.imageName}
+                    </div>
+                  )}
+                </div>
               )}
               <div className="whitespace-pre-wrap">
                 {m.text.split(/(\*\*[^*]+\*\*)/g).map((part, idx) =>
@@ -602,6 +627,40 @@ export function ChefLiveStudio({
         ))}
       </div>
 
+      {/* Pending GIF/PNG Attachment Preview */}
+      {pendingAttachment && (
+        <div className="flex items-center justify-between gap-2 border-t border-stone-800 bg-stone-900/95 px-3 py-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <img
+              src={pendingAttachment.dataUrl}
+              alt={pendingAttachment.name}
+              className="h-10 w-10 rounded-lg object-cover border border-stone-700 shrink-0"
+            />
+            <div className="min-w-0">
+              <div className="truncate text-xs font-semibold text-stone-100">
+                {pendingAttachment.name}
+              </div>
+              <div className="text-[10px] text-orange-300">
+                {getMediaBadgeLabel(pendingAttachment.dataUrl)} ready to send
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPendingAttachment(null)}
+            className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-rose-300 cursor-pointer"
+            aria-label="Remove attached image"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+      {attachmentError && (
+        <div className="border-t border-rose-500/20 bg-rose-500/10 px-3 py-1.5 text-[11px] text-rose-300">
+          {attachmentError}
+        </div>
+      )}
+
       {/* Chat Input */}
       <form
         onSubmit={(e) => {
@@ -616,19 +675,48 @@ export function ChefLiveStudio({
         className="flex items-center gap-2 border-t border-stone-800 bg-stone-950/70 p-2.5"
       >
         <input
+          ref={chatFileInputRef}
+          type="file"
+          accept={ACCEPTED_IMAGE_INPUT}
+          className="hidden"
+          aria-label="Attach GIF or PNG to chat"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (!file) return;
+            setAttachmentError('');
+            void readImageFileAsDataUrl(file)
+              .then((dataUrl) => setPendingAttachment({ dataUrl, name: file.name }))
+              .catch((err) =>
+                setAttachmentError(err instanceof Error ? err.message : 'Failed to attach image'),
+              );
+          }}
+        />
+        <button
+          type="button"
+          onClick={() => chatFileInputRef.current?.click()}
+          title="Attach GIF or PNG"
+          aria-label="Attach GIF or PNG"
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-stone-800 bg-stone-900 text-stone-300 hover:border-orange-500 hover:text-orange-300 cursor-pointer"
+        >
+          <ImagePlus className="h-4 w-4" />
+        </button>
+        <input
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
           placeholder={
-            cameraOn
-              ? 'Ask with live camera view attached...'
-              : `Ask doubt about ${dish.name}...`
+            pendingAttachment
+              ? 'Add a question about this GIF/PNG...'
+              : cameraOn
+                ? 'Ask with live camera view attached...'
+                : `Ask doubt about ${dish.name}...`
           }
           className="flex-1 rounded-xl border border-stone-800 bg-stone-900 px-3 py-2 text-xs text-stone-100 placeholder:text-stone-500 focus:border-orange-500 focus:outline-none"
         />
         <button
           type="submit"
-          disabled={!input.trim() || loading}
+          disabled={(!input.trim() && !pendingAttachment) || loading}
           className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-orange-500 text-stone-950 hover:bg-orange-400 disabled:opacity-40 cursor-pointer"
           aria-label="Send message"
         >

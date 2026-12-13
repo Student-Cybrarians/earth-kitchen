@@ -11,6 +11,7 @@ import type {
   MacroMode,
   SpiceLevel,
 } from '../types/culinary';
+import { extractInlineImageMimeAndData } from '../utils/mediaUpload';
 import { adaptDish } from '../utils/recipeEngine';
 
 type GeminiPart = { text: string } | { inlineData: { mimeType: string; data: string } };
@@ -282,10 +283,11 @@ export async function askDishChef(params: {
   const parts: GeminiPart[] = [{ text: promptText }];
 
   if (params.imageBase64) {
+    const inlineImg = extractInlineImageMimeAndData(params.imageBase64);
     parts.push({
       inlineData: {
-        mimeType: 'image/jpeg',
-        data: params.imageBase64.replace(/^data:image\/\w+;base64,/, ''),
+        mimeType: inlineImg.mimeType,
+        data: inlineImg.data,
       },
     });
   }
@@ -309,7 +311,7 @@ export async function analyzeStoveFrame(params: {
   model?: string;
 }): Promise<string> {
   const model = params.model || 'gemini-4-hydrogen';
-  const cleanB64 = params.imageBase64.replace(/^data:image\/\w+;base64,/, '');
+  const inlineImg = extractInlineImageMimeAndData(params.imageBase64);
 
   const text = await runGenerateContent({
     credential: params.credential,
@@ -321,7 +323,7 @@ Dish: ${params.dish.name} (${params.dish.state}, ${params.dish.country}) | Macro
 Current step: ${params.currentStep ? `${params.currentStep.title} — ${params.currentStep.instruction} (Expected cue: ${params.currentStep.sensoryCue})` : 'General prep'}
 Give ONE crisp 1-2 sentence live coaching alert/observation about what you see in the camera frame right now (doneness, heat adjustment, color, consistency, or safety warning if about to burn/boil over). If you don't see food/pan yet, tell them briefly how to aim the camera.`,
       },
-      { inlineData: { mimeType: 'image/jpeg', data: cleanB64 } },
+      { inlineData: { mimeType: inlineImg.mimeType, data: inlineImg.data } },
     ],
     temperature: 0.3,
   });
@@ -337,7 +339,7 @@ export async function scanFridgeAndSuggest(params: {
   model?: string;
 }): Promise<FridgeScanResult> {
   const model = params.model || 'gemini-4-hydrogen';
-  const cleanB64 = params.imageBase64.replace(/^data:image\/\w+;base64,/, '');
+  const inlineImg = extractInlineImageMimeAndData(params.imageBase64);
 
   const rawText = await runGenerateContent({
     credential: params.credential,
@@ -359,7 +361,7 @@ Return STRICT JSON:
   "quickCustomIdea": "string (one fast 15-minute dish using only what is visible)"
 }`,
       },
-      { inlineData: { mimeType: 'image/jpeg', data: cleanB64 } },
+      { inlineData: { mimeType: inlineImg.mimeType, data: inlineImg.data } },
     ],
     temperature: 0.4,
     responseMimeType: 'application/json',

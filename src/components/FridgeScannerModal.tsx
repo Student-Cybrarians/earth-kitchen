@@ -3,6 +3,7 @@ import { Camera, Loader2, Sparkles, Upload, X } from 'lucide-react';
 import { scanFridgeAndSuggest } from '../services/geminiService';
 import type { ResolvedAiCredential } from '../types/auth';
 import type { FridgeScanResult, MacroMode } from '../types/culinary';
+import { ACCEPTED_IMAGE_INPUT, readImageFileAsDataUrl } from '../utils/mediaUpload';
 
 interface FridgeScannerModalProps {
   open: boolean;
@@ -34,15 +35,13 @@ export function FridgeScannerModal({
 
   const handleFile = (file?: File) => {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setPreviewUrl(reader.result);
+    setError('');
+    void readImageFileAsDataUrl(file)
+      .then((dataUrl) => {
+        setPreviewUrl(dataUrl);
         setResult(null);
-        setError('');
-      }
-    };
-    reader.readAsDataURL(file);
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load image.'));
   };
 
   const handleAnalyze = async () => {
@@ -95,7 +94,7 @@ export function FridgeScannerModal({
         <input
           ref={fileRef}
           type="file"
-          accept="image/*"
+          accept={ACCEPTED_IMAGE_INPUT}
           capture="environment"
           onChange={(e) => handleFile(e.target.files?.[0])}
           className="hidden"
