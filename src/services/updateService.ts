@@ -63,7 +63,7 @@ export interface NativeInstallResult {
 interface AppUpdaterPlugin {
   canInstallPackages(): Promise<{ allowed: boolean }>;
   openInstallPermissionSettings(): Promise<void>;
-  getActiveOtaVersion(): Promise<{ version: string | null }>;
+  getActiveOtaVersion(): Promise<{ version: string | null; nativeVersionCode?: number }>;
   applyOtaBundle(options: {
     version: string;
     baseUrl: string;
@@ -123,6 +123,7 @@ export async function parseSha256ForAsset(
 
 export async function checkOtaManifest(
   currentEffectiveVersion: string,
+  nativeVersionCode: number = APP_VERSION_CODE,
 ): Promise<OtaManifestPayload | null> {
   try {
     const res = await fetch(`${OTA_MANIFEST_URL}?t=${Date.now()}`, { cache: 'no-store' });
@@ -132,7 +133,7 @@ export async function checkOtaManifest(
       manifest.version &&
       Array.isArray(manifest.files) &&
       manifest.files.length > 0 &&
-      manifest.minNativeVersionCode <= APP_VERSION_CODE &&
+      manifest.minNativeVersionCode <= nativeVersionCode &&
       isNewerVersion(manifest.version, currentEffectiveVersion)
     ) {
       return manifest;
@@ -145,18 +146,22 @@ export async function checkOtaManifest(
 
 export async function checkGitHubReleaseUpdate(): Promise<UpdateCheckResult> {
   let activeVersion = APP_VERSION;
+  let installedNativeVersionCode = APP_VERSION_CODE;
   if (isNativeAndroid()) {
     try {
       const otaState = await AppUpdater.getActiveOtaVersion();
       if (otaState.version && isNewerVersion(otaState.version, activeVersion)) {
         activeVersion = otaState.version;
       }
+      if (typeof otaState.nativeVersionCode === 'number' && otaState.nativeVersionCode > 0) {
+        installedNativeVersionCode = otaState.nativeVersionCode;
+      }
     } catch {
       // Ignore if running older native shell
     }
   }
 
-  const otaManifest = await checkOtaManifest(activeVersion);
+  const otaManifest = await checkOtaManifest(activeVersion, installedNativeVersionCode);
 
   try {
     const res = await fetch(GITHUB_LATEST_RELEASE_API, {

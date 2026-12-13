@@ -3,9 +3,11 @@ package io.github.studentcybrarians.earthkitchen;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
+import android.webkit.WebView;
 import androidx.core.content.FileProvider;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -66,6 +68,17 @@ public class AppUpdaterPlugin extends Plugin {
             ret.put("version", ver);
         } else {
             ret.put("version", JSONObject.NULL);
+        }
+        try {
+            PackageInfo pInfo = getContext()
+                .getPackageManager()
+                .getPackageInfo(getContext().getPackageName(), 0);
+            long vCode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                ? pInfo.getLongVersionCode()
+                : pInfo.versionCode;
+            ret.put("nativeVersionCode", vCode);
+        } catch (Exception ignored) {
+            // Optional fallback handled in JS
         }
         call.resolve(ret);
     }
@@ -159,7 +172,13 @@ public class AppUpdaterPlugin extends Plugin {
                 }
 
                 emitProgress(100, "Update applied! Reloading...");
-                getActivity().runOnUiThread(() -> getBridge().setServerBasePath(targetDir.getAbsolutePath()));
+                getActivity().runOnUiThread(() -> {
+                    WebView wv = getBridge().getWebView();
+                    if (wv != null) {
+                        wv.clearCache(true);
+                    }
+                    getBridge().setServerBasePath(targetDir.getAbsolutePath());
+                });
 
                 JSObject res = new JSObject();
                 res.put("applied", true);

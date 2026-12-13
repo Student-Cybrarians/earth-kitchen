@@ -172,6 +172,7 @@ export function App() {
   const [installStatus, setInstallStatus] = useState('');
   const [needsUnknownPerm, setNeedsUnknownPerm] = useState(false);
   const swRegRef = useRef<ServiceWorkerRegistration | null>(null);
+  const didLaunchCheckRef = useRef(false);
   const nativeAndroid = useMemo(() => isNativeAndroid(), []);
 
   const {
@@ -179,6 +180,10 @@ export function App() {
     updateServiceWorker,
   } = useRegisterSW({
     onRegisteredSW(_swUrl, r) {
+      if (nativeAndroid) {
+        void r?.unregister();
+        return;
+      }
       swRegRef.current = r ?? null;
     },
   });
@@ -390,18 +395,18 @@ export function App() {
     };
   }, [nativeAndroid]);
 
-  // Auto-apply PWA update when autoInstallUpdates is ON
+  // Auto-apply PWA update when autoInstallUpdates is ON (browser/PWA only)
   useEffect(() => {
-    if (pwaNeedRefresh && autoInstallUpdates) {
+    if (!nativeAndroid && pwaNeedRefresh && autoInstallUpdates) {
       void updateServiceWorker(true);
     }
-  }, [pwaNeedRefresh, autoInstallUpdates, updateServiceWorker]);
+  }, [nativeAndroid, pwaNeedRefresh, autoInstallUpdates, updateServiceWorker]);
 
-  // Frequent background check (launch if stale + every 15 mins + tab focus)
+  // Frequent background check (always check once on fresh launch + every 15 mins + tab focus)
   useEffect(() => {
     if (!autoCheckUpdates) return;
-    const initialAge = Date.now() - storage.getLastUpdateCheck();
-    if (initialAge >= UPDATE_CHECK_INTERVAL_MS || !releaseCheckRef.current) {
+    if (!didLaunchCheckRef.current) {
+      didLaunchCheckRef.current = true;
       void handleCheckUpdates(true);
     }
 
