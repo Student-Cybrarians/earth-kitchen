@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import type { CookingStep } from '../types/culinary';
 import { getStepSceneMeta, type StepSceneType } from '../utils/stepVisuals';
 
 interface StepVisualSceneProps {
   step: CookingStep;
+  realSceneUrl?: string;
 }
 
 function renderSceneArtwork(scene: StepSceneType, heat: CookingStep['heat']) {
@@ -83,12 +85,24 @@ function renderSceneArtwork(scene: StepSceneType, heat: CookingStep['heat']) {
   }
 }
 
-export function StepVisualScene({ step }: StepVisualSceneProps) {
+export function StepVisualScene({ step, realSceneUrl }: StepVisualSceneProps) {
   const meta = getStepSceneMeta(step);
+  const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
+  const activeRealUrl = realSceneUrl && realSceneUrl !== brokenUrl ? realSceneUrl : undefined;
 
   return (
     <div className="flex items-center gap-3 rounded-xl border border-stone-800/80 bg-stone-900/75 p-2.5">
-      {renderSceneArtwork(meta.scene, step.heat)}
+      {activeRealUrl ? (
+        <img
+          src={activeRealUrl}
+          alt={`${meta.phaseLabel} — ${step.technique}`}
+          loading="lazy"
+          onError={() => setBrokenUrl(activeRealUrl)}
+          className="h-16 w-24 shrink-0 rounded-xl border border-stone-700 bg-stone-950 object-cover"
+        />
+      ) : (
+        renderSceneArtwork(meta.scene, step.heat)
+      )}
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-1.5">
           <span

@@ -29,6 +29,10 @@ import { generateRegionalDish } from './services/geminiService';
 import { resolveAiCredential } from './services/googleAuthService';
 import { searchTheMealDb } from './services/mealDbService';
 import {
+  loadCuratedRealDishAndScenePhotos,
+  resolveRealPhotoForDish,
+} from './services/realImageService';
+import {
   AppUpdater,
   checkGitHubReleaseUpdate,
   isNativeAndroid,
@@ -52,6 +56,7 @@ import {
   type MediaMap,
 } from './utils/mediaStorage';
 import { storage } from './utils/storage';
+import type { StepSceneType } from './utils/stepVisuals';
 
 function playTimerChime() {
   try {
@@ -91,6 +96,8 @@ export function App() {
   const [favorites, setFavorites] = useState<string[]>(() => storage.getFavorites());
   const [groceryItems, setGroceryItems] = useState<GroceryItem[]>(() => storage.getGroceryList());
   const [mediaMap, setMediaMap] = useState<MediaMap>({});
+  const [realDishPhotos, setRealDishPhotos] = useState<Record<string, string>>({});
+  const [realScenePhotos, setRealScenePhotos] = useState<Partial<Record<StepSceneType, string>>>({});
   const [macroMode, setMacroMode] = useState<MacroMode>(() => storage.getMacroMode());
   const [spiceLevel, setSpiceLevel] = useState<SpiceLevel>(() => storage.getSpiceLevel());
 
@@ -148,7 +155,21 @@ export function App() {
 
   useEffect(() => {
     void mediaStorage.getAll().then(setMediaMap);
+    void loadCuratedRealDishAndScenePhotos().then(({ dishes, scenes }) => {
+      setRealDishPhotos((prev) => ({ ...dishes, ...prev }));
+      setRealScenePhotos(scenes);
+    });
   }, []);
+
+  useEffect(() => {
+    if (!selectedDish) return;
+    if (selectedDish.imageUrl || realDishPhotos[selectedDish.id]) return;
+    void resolveRealPhotoForDish(selectedDish).then((url) => {
+      if (url) {
+        setRealDishPhotos((prev) => ({ ...prev, [selectedDish.id]: url }));
+      }
+    });
+  }, [selectedDish, realDishPhotos]);
 
   const handleUploadDishMedia = (dishId: string, dataUrl: string) => {
     const key = dishCoverKey(dishId);
@@ -574,6 +595,8 @@ export function App() {
           <DishDetailCookView
             dish={selectedDish}
             mediaMap={mediaMap}
+            realDishImageUrl={realDishPhotos[selectedDish.id]}
+            realScenePhotos={realScenePhotos}
             macroMode={macroMode}
             onChangeMacro={handleChangeMacro}
             spiceLevel={spiceLevel}
@@ -721,6 +744,7 @@ export function App() {
                     key={dish.id}
                     dish={dish}
                     customImageUrl={mediaMap[dishCoverKey(dish.id)]}
+                    realImageUrl={realDishPhotos[dish.id]}
                     macroMode={macroMode}
                     isFavorite={favorites.includes(dish.id)}
                     onToggleFavorite={handleToggleFavorite}

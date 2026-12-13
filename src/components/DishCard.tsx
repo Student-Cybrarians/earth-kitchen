@@ -12,6 +12,7 @@ import { adaptDish } from '../utils/recipeEngine';
 interface DishCardProps {
   dish: Dish;
   customImageUrl?: string;
+  realImageUrl?: string;
   macroMode: MacroMode;
   isFavorite: boolean;
   onToggleFavorite: (id: string) => void;
@@ -22,6 +23,7 @@ interface DishCardProps {
 export function DishCard({
   dish,
   customImageUrl,
+  realImageUrl,
   macroMode,
   isFavorite,
   onToggleFavorite,
@@ -32,10 +34,18 @@ export function DishCard({
   const m = adapted.macrosPerServing;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadErr, setUploadErr] = useState('');
+  const [brokenRemoteUrl, setBrokenRemoteUrl] = useState<string | null>(null);
 
-  const displayImage = customImageUrl || dish.imageUrl || getDishArtworkDataUri(dish);
-  const hasCustomOrPhoto = Boolean(customImageUrl || dish.imageUrl);
-  const mediaBadge = hasCustomOrPhoto ? getMediaBadgeLabel(displayImage) : 'PLATED';
+  const validRealUrl = realImageUrl && realImageUrl !== brokenRemoteUrl ? realImageUrl : undefined;
+  const displayImage =
+    customImageUrl || dish.imageUrl || validRealUrl || getDishArtworkDataUri(dish);
+  const hasCustomUpload = Boolean(customImageUrl);
+  const hasRealPhoto = Boolean(dish.imageUrl || validRealUrl);
+  const mediaBadge = hasCustomUpload
+    ? getMediaBadgeLabel(displayImage)
+    : hasRealPhoto
+      ? 'REAL PHOTO'
+      : 'PLATED';
 
   const dietBadgeColor =
     dish.diet === 'Vegan'
@@ -77,6 +87,12 @@ export function DishCard({
         <img
           src={displayImage}
           alt={dish.name}
+          loading="lazy"
+          onError={() => {
+            if (realImageUrl && displayImage === realImageUrl) {
+              setBrokenRemoteUrl(realImageUrl);
+            }
+          }}
           className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
         />
         <div className="absolute top-2 left-2 flex items-center gap-1.5">
@@ -96,7 +112,7 @@ export function DishCard({
           className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg bg-stone-950/85 px-2.5 py-1 text-[10px] font-semibold text-stone-200 backdrop-blur hover:bg-orange-500 hover:text-stone-950 cursor-pointer"
         >
           <ImagePlus className="h-3 w-3" />
-          {hasCustomOrPhoto ? 'Change GIF/PNG' : 'Add GIF/PNG'}
+          {hasCustomUpload ? 'Change GIF/PNG' : 'Add GIF/PNG'}
         </button>
       </div>
 

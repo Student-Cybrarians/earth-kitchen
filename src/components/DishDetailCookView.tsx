@@ -18,6 +18,7 @@ import {
   UtensilsCrossed,
   Volume2,
 } from 'lucide-react';
+import { resolveRealIngredientPhotos } from '../services/realImageService';
 import type { ResolvedAiCredential } from '../types/auth';
 import type { Dish, GroceryItem, MacroMode, SpiceLevel } from '../types/culinary';
 import { dishCoverKey, dishStepKey, type MediaMap } from '../utils/mediaStorage';
@@ -30,6 +31,7 @@ import { getDishArtworkDataUri } from '../utils/dishArtwork';
 import { getIngredientVisual } from '../utils/ingredientVisuals';
 import { adaptDish } from '../utils/recipeEngine';
 import { storage } from '../utils/storage';
+import { getStepSceneMeta, type StepSceneType } from '../utils/stepVisuals';
 import { ChefLiveStudio } from './ChefLiveStudio';
 import { MacroToggleBar } from './MacroToggleBar';
 import { StepVisualScene } from './StepVisualScene';
@@ -37,6 +39,8 @@ import { StepVisualScene } from './StepVisualScene';
 interface DishDetailCookViewProps {
   dish: Dish;
   mediaMap: MediaMap;
+  realDishImageUrl?: string;
+  realScenePhotos?: Partial<Record<StepSceneType, string>>;
   macroMode: MacroMode;
   onChangeMacro: (m: MacroMode) => void;
   spiceLevel: SpiceLevel;
@@ -59,6 +63,8 @@ interface DishDetailCookViewProps {
 export function DishDetailCookView({
   dish,
   mediaMap,
+  realDishImageUrl,
+  realScenePhotos,
   macroMode,
   onChangeMacro,
   spiceLevel,
@@ -87,6 +93,9 @@ export function DishDetailCookView({
   const [note, setNote] = useState(() => storage.getDishNote(dish.id));
   const [addedFeedback, setAddedFeedback] = useState(false);
   const [mediaError, setMediaError] = useState('');
+  const [brokenHeroUrl, setBrokenHeroUrl] = useState<string | null>(null);
+  const [ingredientPhotos, setIngredientPhotos] = useState<Record<string, string>>({});
+  const [brokenIngIds, setBrokenIngIds] = useState<Record<string, boolean>>({});
 
   const dishMediaInputRef = useRef<HTMLInputElement | null>(null);
   const stepMediaInputRef = useRef<HTMLInputElement | null>(null);
@@ -95,9 +104,16 @@ export function DishDetailCookView({
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
 
   const customDishCover = mediaMap[dishCoverKey(dish.id)];
-  const dishHeroImage = customDishCover || dish.imageUrl || getDishArtworkDataUri(dish);
-  const hasRealDishImage = Boolean(customDishCover || dish.imageUrl);
-  const dishMediaBadge = hasRealDishImage ? getMediaBadgeLabel(dishHeroImage) : 'FINAL COOKED DISH';
+  const validRealHero =
+    realDishImageUrl && realDishImageUrl !== brokenHeroUrl ? realDishImageUrl : undefined;
+  const dishHeroImage =
+    customDishCover || dish.imageUrl || validRealHero || getDishArtworkDataUri(dish);
+  const hasRealDishImage = Boolean(customDishCover || dish.imageUrl || validRealHero);
+  const dishMediaBadge = customDishCover
+    ? getMediaBadgeLabel(dishHeroImage)
+    : hasRealDishImage
+      ? 'REAL DISH PHOTO'
+      : 'FINAL COOKED DISH';
 
   useEffect(() => {
     setServings(dish.baseServings);
@@ -111,6 +127,17 @@ export function DishDetailCookView({
     () => adaptDish(dish, macroMode, servings, spiceLevel),
     [dish, macroMode, servings, spiceLevel],
   );
+
+  useEffect(() => {
+    let active = true;
+    setBrokenIngIds({});
+    void resolveRealIngredientPhotos(adapted.ingredients).then((map) => {
+      if (active) setIngredientPhotos(map);
+    });
+    return () => {
+      active = false;
+    };
+  }, [dish.id, macroMode]);
 
   const activeStep = dish.steps[currentStepIdx] ?? dish.steps[0];
 
@@ -346,6 +373,11 @@ export function DishDetailCookView({
           <img
             src={dishHeroImage}
             alt={dish.name}
+            onError={() => {
+              if (realDishImageUrl && dishHeroImage === realDishImageUrl) {
+                setBrokenHeroUrl(realDishImageUrl);
+              }
+            }}
             className="max-h-72 w-full object-cover"
           />
           {dishMediaBadge && (
@@ -560,6 +592,7 @@ export function DishDetailCookView({
               {adapted.ingredients.map((ing) => {
                 const checked = checkedIngIds.includes(ing.id);
                 const visual = getIngredientVisual(ing.name, ing.category);
+                const realIngUrl = !brokenIngIds[ing.id] ? ingredientPhotos[ing.id] : undefined;
                 return (
                   <button
                     key={ing.id}
@@ -585,9 +618,21 @@ export function DishDetailCookView({
                       </span>
                       <span
                         title={visual.label}
-                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-base ${visual.bgClass} ${visual.borderClass}`}
+                        className={`flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border text-base ${visual.bgClass} ${visual.borderClass}`}
                       >
-                        {visual.emoji}
+                        {realIngUrl ? (
+                          <img
+                            src={realIngUrl}
+                            alt={ing.name}
+                            loading="lazy"
+                            onError={() =>
+                              setBrokenIngIds((prev) => ({ ...prev, [ing.id]: true }))
+                            }
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          visual.emoji
+                        )}
                       </span>
                       <span className="min-w-0">
                         <span className="block truncate font-medium">
@@ -716,7 +761,10 @@ export function DishDetailCookView({
                     </div>
 
                     <div className="mt-2.5">
-                      <StepVisualScene step={st} />
+                      <StepVisualScene
+                        step={st}
+                        realSceneUrl={realScenePhotos?.[getStepSceneMeta(st).scene]}
+                      />
                     </div>
 
                     <p className="mt-2.5 text-sm leading-relaxed text-stone-200">
