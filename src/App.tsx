@@ -27,12 +27,13 @@ import { FridgeScannerModal } from './components/FridgeScannerModal';
 import { GroceryDrawer } from './components/GroceryDrawer';
 import { HistoryModal } from './components/HistoryModal';
 import { HomeLayoutSwitcher } from './components/HomeLayoutSwitcher';
+import { LanguageControls } from './components/LanguageControls';
 import { MacroToggleBar } from './components/MacroToggleBar';
 import { PantryExplorerView } from './components/PantryExplorerView';
 import { SettingsModal } from './components/SettingsModal';
 import { TimerDock } from './components/TimerDock';
 import { UpdateCenterModal } from './components/UpdateCenterModal';
-import { APP_VERSION, UPDATE_CHECK_INTERVAL_MS } from './config/appMeta';
+import { APP_SUBTITLE, APP_VERSION, UPDATE_CHECK_INTERVAL_MS } from './config/appMeta';
 import { CURATED_DISHES } from './data/dishes';
 import { generateRegionalDish } from './services/geminiService';
 import { resolveAiCredential } from './services/googleAuthService';
@@ -50,6 +51,7 @@ import {
 import type { AuthPreference, GoogleAuthSession } from './types/auth';
 import type {
   ActiveTimer,
+  AppLanguageCode,
   AppSection,
   ContinentId,
   DietType,
@@ -57,10 +59,12 @@ import type {
   GroceryItem,
   HomeLayoutMode,
   IndiaZone,
+  LanguageScopeMode,
   MacroMode,
   SpiceLevel,
   StudioPalette,
 } from './types/culinary';
+import { getUiStrings, resolveEffectiveLanguages } from './utils/i18n';
 import {
   getActiveUserIdentity,
   historyDb,
@@ -124,6 +128,16 @@ export function App() {
   const [activeSection, setActiveSection] = useState<AppSection>('atlas');
   const [homeLayout, setHomeLayout] = useState<HomeLayoutMode>(() => storage.getHomeLayout());
   const [studioPalette, setStudioPalette] = useState<StudioPalette>(() => storage.getStudioPalette());
+  const [languageCode, setLanguageCode] = useState<AppLanguageCode>(() => storage.getLanguageCode());
+  const [languageScope, setLanguageScope] = useState<LanguageScopeMode>(() =>
+    storage.getLanguageScope(),
+  );
+  const { appLang, recipeLang } = useMemo(
+    () => resolveEffectiveLanguages(languageCode, languageScope),
+    [languageCode, languageScope],
+  );
+  const ui = useMemo(() => getUiStrings(appLang), [appLang]);
+  const recipeUi = useMemo(() => getUiStrings(recipeLang), [recipeLang]);
   const [pantryIds, setPantryIds] = useState<string[]>(() => storage.getPantryIds());
   const [pantryCustom, setPantryCustom] = useState<string[]>(() => storage.getPantryCustomItems());
   const [pantryInventLoading, setPantryInventLoading] = useState(false);
@@ -219,6 +233,8 @@ export function App() {
     }
     setMacroMode(restored.defaultMacroMode);
     setSpiceLevel(restored.defaultSpiceLevel);
+    if (restored.preferredLanguage) setLanguageCode(restored.preferredLanguage);
+    if (restored.languageScope) setLanguageScope(restored.languageScope);
   }, []);
 
   useEffect(() => {
@@ -265,9 +281,20 @@ export function App() {
       favorites,
       pantryIds,
       pantryCustomItems: pantryCustom,
+      preferredLanguage: languageCode,
+      languageScope,
     });
     setActiveProfile(synced);
-  }, [activeIdentity.userId, macroMode, spiceLevel, favorites, pantryIds, pantryCustom]);
+  }, [
+    activeIdentity.userId,
+    macroMode,
+    spiceLevel,
+    favorites,
+    pantryIds,
+    pantryCustom,
+    languageCode,
+    languageScope,
+  ]);
 
   const logUserHistory = useCallback(
     (eventType: HistoryEventType, opts?: { dish?: Dish; detail?: string }) => {
@@ -694,6 +721,7 @@ export function App() {
         dietPreference: diet === 'All' ? 'Any' : diet,
         pantryIngredients: ingredientLabels,
         macroMode,
+        recipeLanguage: recipeLang,
         credential: resolvedCredential,
         model: textModel,
       });
@@ -736,10 +764,10 @@ export function App() {
               </div>
               <div>
                 <div className="font-display text-base font-extrabold tracking-tight text-stone-50">
-                  EarthKitchen
+                  {ui.brandTitle}
                 </div>
                 <div className="text-[10px] text-stone-400 leading-tight">
-                  ಅರ್ಥ್‌ಕಿಚನ್ · EarthKitchen (Namma Aduge) · अर्थकिचन
+                  {APP_SUBTITLE}
                 </div>
               </div>
             </button>
@@ -762,7 +790,7 @@ export function App() {
                 }`}
               >
                 <Globe2 className="h-3.5 w-3.5" />
-                Culinary Atlas
+                {ui.atlasTab}
               </button>
               <button
                 type="button"
@@ -777,7 +805,7 @@ export function App() {
                 }`}
               >
                 <Utensils className="h-3.5 w-3.5" />
-                Pantry Menu
+                {ui.pantryTab}
                 {totalPantryCount > 0 && (
                   <span
                     className={`rounded-full px-1.5 py-0.2 text-[10px] font-extrabold ${
@@ -802,7 +830,7 @@ export function App() {
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search dish, state, spice, or India zone..."
+                  placeholder={ui.searchPlaceholder}
                   className="w-full rounded-xl border border-stone-800 bg-stone-900 pl-9 pr-3 py-2 text-xs text-stone-100 placeholder:text-stone-500 focus:border-orange-500 focus:outline-none"
                 />
               </div>
@@ -817,7 +845,7 @@ export function App() {
               className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 cursor-pointer"
             >
               <Camera className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Fridge Scan</span>
+              <span className="hidden sm:inline">{ui.fridgeScan}</span>
             </button>
 
             <button
@@ -826,7 +854,7 @@ export function App() {
               className="relative inline-flex items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-900 px-3 py-2 text-xs font-semibold text-stone-200 hover:bg-stone-800 cursor-pointer"
             >
               <ShoppingCart className="h-3.5 w-3.5 text-orange-400" />
-              <span className="hidden sm:inline">Grocery</span>
+              <span className="hidden sm:inline">{ui.grocery}</span>
               {activeGroceryCount > 0 && (
                 <span className="rounded-full bg-orange-500 px-1.5 py-0.2 text-[10px] font-bold text-stone-950">
                   {activeGroceryCount}
@@ -841,7 +869,7 @@ export function App() {
               title={`Cooking history for ${activeIdentity.userName}`}
             >
               <History className="h-3.5 w-3.5 text-amber-400" />
-              <span className="hidden sm:inline">History</span>
+              <span className="hidden sm:inline">{ui.history}</span>
               {historyEntries.length > 0 && (
                 <span className="rounded-full bg-stone-800 px-1.5 py-0.2 text-[10px] font-bold text-amber-300">
                   {historyEntries.length}
@@ -857,7 +885,7 @@ export function App() {
                   ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
                   : 'border-stone-800 bg-stone-900 text-stone-300 hover:bg-stone-800'
               }`}
-              title={`EarthKitchen v${APP_VERSION} · Check for updates & license`}
+              title={`Earth's Kitchen (Bhumiya Adugemane) v${APP_VERSION}`}
             >
               <RefreshCw className={`h-3.5 w-3.5 ${checkingUpdates ? 'animate-spin text-orange-400' : ''}`} />
               <span className="hidden lg:inline">
@@ -884,7 +912,7 @@ export function App() {
               )}
               <span className="hidden sm:inline">
                 {activeProfile.nickname ||
-                  (googleSession ? googleSession.user.name.split(' ')[0] : 'Profile')}
+                  (googleSession ? googleSession.user.name.split(' ')[0] : ui.profile)}
               </span>
             </button>
 
@@ -892,10 +920,10 @@ export function App() {
               type="button"
               onClick={() => openHub('about')}
               className="hidden xl:inline-flex items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-900 px-2.5 py-2 text-xs font-semibold text-stone-300 hover:bg-stone-800 cursor-pointer"
-              title="About EarthKitchen"
+              title="About Earth's Kitchen"
             >
               <Info className="h-3.5 w-3.5 text-orange-400" />
-              About
+              {ui.about}
             </button>
 
             <button
@@ -905,7 +933,7 @@ export function App() {
               title="Send Feedback & Ideas"
             >
               <MessageSquareHeart className="h-3.5 w-3.5 text-rose-400" />
-              Feedback
+              {ui.feedback}
             </button>
 
             <button
@@ -961,6 +989,9 @@ export function App() {
             credential={resolvedCredential}
             textModel={textModel}
             liveModel={liveModel}
+            uiStrings={ui}
+            recipeUiStrings={recipeUi}
+            recipeLanguage={recipeLang}
             onOpenSettings={() => setSettingsOpen(true)}
             onHistoryEvent={(eventType, detail) =>
               logUserHistory(eventType, { dish: selectedDish, detail })
@@ -992,26 +1023,42 @@ export function App() {
           <div className="space-y-6">
             {/* Editorial Studio Masthead & Layout Switcher */}
             <section className="rounded-3xl border border-stone-800/80 bg-stone-900/45 p-5 sm:p-6 space-y-4">
-              <div className="flex flex-wrap items-end justify-between gap-4">
-                <div className="space-y-1">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="space-y-1 max-w-2xl">
                   <div className="text-[10px] font-bold uppercase tracking-[0.22em] text-orange-400">
-                    The Global &amp; Indian Culinary Atlas · v{APP_VERSION}
+                    {ui.mastheadEyebrow} · v{APP_VERSION}
                   </div>
                   <h1 className="font-display text-2xl sm:text-4xl font-bold text-stone-50 tracking-tight">
-                    Cook Every State, Continent &amp; Kitchen Classic
+                    {ui.mastheadHeadline}
                   </h1>
                   <p className="text-xs sm:text-sm text-stone-400">
-                    Switch viewing layouts anytime or open the{' '}
+                    {ui.mastheadSubtext}{' '}
                     <button
                       type="button"
                       onClick={() => setActiveSection('pantry')}
                       className="font-bold text-emerald-300 underline decoration-emerald-500/40 underline-offset-4 hover:text-emerald-200 cursor-pointer"
                     >
-                      Pantry Menu
-                    </button>{' '}
-                    to cook directly from ingredients on your counter.
+                      {ui.pantryTab}
+                    </button>
+                    .
                   </p>
                 </div>
+
+                {/* Whole-App / Recipe-Only / Both Language Controls on Home Page */}
+                <LanguageControls
+                  languageCode={languageCode}
+                  languageScope={languageScope}
+                  languageLabel={ui.languageLabel}
+                  scopeLabel={ui.scopeLabel}
+                  onChangeLanguage={(code) => {
+                    setLanguageCode(code);
+                    storage.setLanguageCode(code);
+                  }}
+                  onChangeScope={(scope) => {
+                    setLanguageScope(scope);
+                    storage.setLanguageScope(scope);
+                  }}
+                />
               </div>
 
               <HomeLayoutSwitcher
@@ -1254,8 +1301,10 @@ export function App() {
       <footer className="border-t border-stone-800/70 bg-stone-950/60 px-4 py-5 text-xs text-stone-400 no-print">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
           <div>
-            <span className="font-display font-bold text-stone-200">EarthKitchen</span> v{APP_VERSION} ·{' '}
-            <span>Preserving recipes &amp; cooking history per profile</span>
+            <span className="font-display font-bold text-stone-200">
+              Earth's Kitchen (Bhumiya Adugemane)
+            </span>{' '}
+            v{APP_VERSION} · <span>{APP_SUBTITLE}</span>
           </div>
           <div className="flex flex-wrap items-center gap-4">
             <button
@@ -1381,6 +1430,7 @@ export function App() {
         prefill={aiPrefill}
         credential={resolvedCredential}
         textModel={textModel}
+        recipeLanguage={recipeLang}
         onOpenSettings={() => setSettingsOpen(true)}
         onDishGenerated={(dish) => {
           setSavedDishes(storage.saveDish(dish));

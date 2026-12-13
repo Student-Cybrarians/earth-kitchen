@@ -63,8 +63,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg'],
       manifest: {
-        name: 'EarthKitchen — Global & Indian Culinary Studio',
-        short_name: 'EarthKitchen',
+        name: "Earth's Kitchen · Bhumiya Adugemane",
+        short_name: "Earth's Kitchen",
         description:
           'Step-by-step dishes from every continent, country & state with Indian N/S/E/W focus, Protein/Carbs/Mix toggles, and Gemini Live camera coaching.',
         theme_color: '#0c0a09',

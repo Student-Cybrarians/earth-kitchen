@@ -22,7 +22,13 @@ import {
   buildDishSystemContext,
 } from '../services/geminiService';
 import type { ResolvedAiCredential } from '../types/auth';
-import type { ChatMessage, Dish, MacroMode, SpiceLevel } from '../types/culinary';
+import type {
+  AppLanguageCode,
+  ChatMessage,
+  Dish,
+  MacroMode,
+  SpiceLevel,
+} from '../types/culinary';
 import {
   ACCEPTED_IMAGE_INPUT,
   getMediaBadgeLabel,
@@ -38,6 +44,7 @@ interface ChefLiveStudioProps {
   credential: ResolvedAiCredential;
   textModel: string;
   liveModel: string;
+  recipeLanguage?: AppLanguageCode;
   onOpenSettings: () => void;
   onChefQuestion?: (question: string) => void;
 }
@@ -58,6 +65,7 @@ export function ChefLiveStudio({
   credential,
   textModel,
   liveModel,
+  recipeLanguage = 'en',
   onOpenSettings,
   onChefQuestion,
 }: ChefLiveStudioProps) {
@@ -268,6 +276,7 @@ export function ChefLiveStudio({
         history: messages,
         question: effectiveQuestion,
         imageBase64: frame,
+        recipeLanguage,
         credential,
         model: textModel,
       });
@@ -323,7 +332,14 @@ export function ChefLiveStudio({
     });
 
     liveSessionRef.current = session;
-    const ctx = buildDishSystemContext(dish, macroMode, servings, spiceLevel, currentStepIndex);
+    const ctx = buildDishSystemContext(
+      dish,
+      macroMode,
+      servings,
+      spiceLevel,
+      currentStepIndex,
+      recipeLanguage,
+    );
     await session.connect(credential, liveModel, ctx);
   };
 

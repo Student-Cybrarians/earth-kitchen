@@ -106,3 +106,25 @@ jobs:
           files: release-aab/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check Play Console Service Account Secret
+        id: play_sa
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          PLAY_SA: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -n "$PLAY_SA" ]; then
+            echo "has_sa=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_sa=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Auto-Upload to Google Play Console (when Play Service Account Secret is configured)
+        if: startsWith(github.ref, 'refs/tags/v') && steps.keystore.outputs.has_keystore == 'true' && steps.play_sa.outputs.has_sa == 'true'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: io.github.studentcybrarians.earthkitchen
+          releaseFiles: release-aab/EarthKitchen-playstore-release.aab
+          track: ${{ vars.PLAY_TRACK || 'internal' }}
+          status: completed

@@ -148,6 +148,21 @@ export type StudioPalette = 'saffron' | 'emerald' | 'crimson' | 'ivory';
 
 export type AppSection = 'atlas' | 'pantry';
 
+export type AppLanguageCode =
+  | 'en'
+  | 'kn'
+  | 'kanglish'
+  | 'hi'
+  | 'hinglish'
+  | 'ta'
+  | 'te'
+  | 'ml'
+  | 'es'
+  | 'fr'
+  | 'ja';
+
+export type LanguageScopeMode = 'both' | 'app-only' | 'recipe-only';
+
 export type PantryCategoryId =
   | 'vegetables'
   | 'fruits'

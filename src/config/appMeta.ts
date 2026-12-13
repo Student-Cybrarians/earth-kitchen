@@ -1,6 +1,7 @@
-export const APP_NAME = 'EarthKitchen';
-export const APP_VERSION = '1.4.0';
-export const APP_VERSION_CODE = 11;
+export const APP_NAME = "Earth's Kitchen";
+export const APP_SUBTITLE = 'Bhumiya Adugemane · ಭೂಮಿಯ ಅಡುಗೆಮನೆ · भूमिया अडुगेमने';
+export const APP_VERSION = '1.5.0';
+export const APP_VERSION_CODE = 12;
 export const GITHUB_OWNER = 'Student-Cybrarians';
 export const GITHUB_REPO = 'earth-kitchen';
 export const GITHUB_REPO_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}`;

@@ -2,7 +2,13 @@ import { useState } from 'react';
 import { Globe2, Loader2, Sparkles, X } from 'lucide-react';
 import { generateRegionalDish } from '../services/geminiService';
 import type { ResolvedAiCredential } from '../types/auth';
-import type { ContinentId, DietType, Dish, IndiaZone } from '../types/culinary';
+import type {
+  AppLanguageCode,
+  ContinentId,
+  DietType,
+  Dish,
+  IndiaZone,
+} from '../types/culinary';
 
 interface AiDishGeneratorModalProps {
   open: boolean;
@@ -16,6 +22,7 @@ interface AiDishGeneratorModalProps {
   };
   credential: ResolvedAiCredential;
   textModel: string;
+  recipeLanguage?: AppLanguageCode;
   onOpenSettings: () => void;
   onDishGenerated: (dish: Dish) => void;
 }
@@ -35,6 +42,7 @@ export function AiDishGeneratorModal({
   prefill,
   credential,
   textModel,
+  recipeLanguage = 'en',
   onOpenSettings,
   onDishGenerated,
 }: AiDishGeneratorModalProps) {
@@ -66,6 +74,7 @@ export function AiDishGeneratorModal({
         state: state.trim() || undefined,
         indiaZone: country.trim().toLowerCase() === 'india' && indiaZone ? indiaZone : undefined,
         dietPreference: diet,
+        recipeLanguage,
         credential,
         model: textModel,
       });

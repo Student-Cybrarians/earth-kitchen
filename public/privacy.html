@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Privacy Policy · Earth's Kitchen (Bhumiya Adugemane)</title>
+    <style>
+      body {
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        background: #0b0908;
+        color: #f5f5f4;
+        max-width: 780px;
+        margin: 0 auto;
+        padding: 32px 20px;
+        line-height: 1.65;
+      }
+      h1, h2 { color: #fb923c; }
+      code { background: #1c1917; padding: 2px 6px; border-radius: 6px; }
+      a { color: #34d399; }
+      .card { background: #1c1917; border: 1px solid #292524; border-radius: 14px; padding: 18px; margin: 16px 0; }
+    </style>
+  </head>
+  <body>
+    <h1>Privacy Policy — Earth's Kitchen (Bhumiya Adugemane)</h1>
+    <p><strong>Effective Date:</strong> December 13, 2026 &nbsp;|&nbsp; <strong>Package ID:</strong> <code>io.github.studentcybrarians.earthkitchen</code></p>
+    <p>Earth's Kitchen (<em>Bhumiya Adugemane / ಭೂಮಿಯ ಅಡುಗೆಮನೆ</em>), maintained by <strong>Student-Cybrarians</strong>, is designed with privacy-first, local-storage architecture.</p>
+
+    <div class="card">
+      <h2>1. Data Stored Locally on Your Device</h2>
+      <ul>
+        <li><strong>Profile, Favorites &amp; Pantry:</strong> Your profile edits, saved dishes, pantry ingredient selections, and language choices are stored locally on your device.</li>
+        <li><strong>Cooking History:</strong> Step completions, opened dishes, and feedback notes are stored locally in IndexedDB (<code>earthkitchen_history_v1</code>) scoped by Guest or Google user ID.</li>
+        <li><strong>Credentials:</strong> Optional Gemini API keys and Google OAuth tokens are encrypted on-device using AES-GCM Web Crypto before saving to browser storage.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2>2. Camera, Microphone &amp; AI Requests</h2>
+      <ul>
+        <li><strong>Camera (<code>android.permission.CAMERA</code>):</strong> Used strictly when you choose to open <em>Fridge Scan</em> or <em>Live Camera Assistant</em>.</li>
+        <li><strong>Microphone (<code>android.permission.RECORD_AUDIO</code>):</strong> Used strictly when you tap <em>Mic / Live Voice</em> inside the interactive Gemini Chef Studio.</li>
+        <li><strong>External Requests:</strong> No user data is sold or shared with ad networks or data brokers. Image frames, text prompts, and recipe lookup requests are sent directly to Google Gemini APIs only when initiated by you using your own API key or Google OAuth session, plus read-only public recipe/photo lookups from Wikipedia/Wikimedia and TheMealDB.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2>3. Data Deletion &amp; Control</h2>
+      <p>You can inspect, export as JSON, or permanently delete your profile history and credentials at any time inside the app (<em>My Profile &rarr; History &rarr; Clear History</em>) or follow <a href="./delete-account.html">Account &amp; Data Deletion Instructions</a>.</p>
+    </div>
+
+    <p><strong>Contact &amp; Support:</strong> <a href="https://github.com/Student-Cybrarians/earth-kitchen/issues">Student-Cybrarians / earth-kitchen</a></p>
+  </body>
+</html>

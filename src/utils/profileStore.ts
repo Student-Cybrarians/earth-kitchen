@@ -1,5 +1,11 @@
 import type { GoogleAuthSession } from '../types/auth';
-import type { DietType, MacroMode, SpiceLevel } from '../types/culinary';
+import type {
+  AppLanguageCode,
+  DietType,
+  LanguageScopeMode,
+  MacroMode,
+  SpiceLevel,
+} from '../types/culinary';
 import type { UserHistoryEntry } from './historyDb';
 import { sanitizeUserText } from './security';
 
@@ -28,6 +34,8 @@ export interface UserProfile {
   preferredDiet: DietType | 'All';
   defaultMacroMode: MacroMode;
   defaultSpiceLevel: SpiceLevel;
+  preferredLanguage?: AppLanguageCode;
+  languageScope?: LanguageScopeMode;
   favorites: string[];
   pantryIds: string[];
   pantryCustomItems: string[];
@@ -68,6 +76,8 @@ function defaultProfile(userId: string): UserProfile {
     preferredDiet: 'All',
     defaultMacroMode: 'none',
     defaultSpiceLevel: 'authentic',
+    preferredLanguage: 'en',
+    languageScope: 'both',
     favorites: [],
     pantryIds: [],
     pantryCustomItems: [],
@@ -172,6 +182,8 @@ export const profileStore = {
       favorites?: string[];
       pantryIds?: string[];
       pantryCustomItems?: string[];
+      preferredLanguage?: AppLanguageCode;
+      languageScope?: LanguageScopeMode;
     },
   ): UserProfile {
     const map = readMap();
@@ -189,6 +201,10 @@ export const profileStore = {
       ...(state.pantryCustomItems !== undefined
         ? { pantryCustomItems: [...state.pantryCustomItems] }
         : {}),
+      ...(state.preferredLanguage !== undefined
+        ? { preferredLanguage: state.preferredLanguage }
+        : {}),
+      ...(state.languageScope !== undefined ? { languageScope: state.languageScope } : {}),
     };
     map[userId] = next;
     writeMap(map);

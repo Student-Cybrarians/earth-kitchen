@@ -1,34 +1,40 @@
-# Google Play Store Publishing Guide — EarthKitchen
+# Google Play Store Publishing Guide — Earth's Kitchen (Bhumiya Adugemane)
 
-EarthKitchen builds **two Android distribution flavors** from the same codebase (`android/app/build.gradle`):
-
-1. **`direct` flavor (`EarthKitchen-release.apk`)** — For direct GitHub Releases sideloading. Includes `REQUEST_INSTALL_PACKAGES` for full native APK updates plus silent OTA web-bundle self-updates.
-2. **`playstore` flavor (`EarthKitchen-playstore-release.aab`)** — Built specifically for **Google Play Console**. Strips `REQUEST_INSTALL_PACKAGES` (required by Google Play policy) while keeping **Silent OTA Self-Updating** active for UI, recipes, prompts, and feature updates.
+**App Name:** Earth's Kitchen (`Bhumiya Adugemane · ಭೂಮಿಯ ಅಡುಗೆಮನೆ`)
+**Package ID:** `io.github.studentcybrarians.earthkitchen`
+**Live Privacy Policy URL:** `https://student-cybrarians.github.io/earth-kitchen/privacy.html`
+**Live Data Deletion URL:** `https://student-cybrarians.github.io/earth-kitchen/delete-account.html`
 
 ---
 
-## Step-by-Step Play Store Release Checklist
+## Why Play Store Upload Requires Your Google Account Action Once
+An AI assistant cannot pay the \$25 Play Console developer fee, complete personal KYC/government ID verification, or create your Play Console app entry for the first time without your personal Google identity and payment card. Everything technical—`.aab` bundle generation, Play-compliant manifest stripping `REQUEST_INSTALL_PACKAGES`, live Privacy Policy & Deletion pages, and automated Play API upload CI—is **already ready**.
 
-1. **Create a Google Play Console Account**
-   - Register at https://play.google.com/console (one-time \$25 developer registration fee + identity verification).
-2. **Download Your Signed `.aab` Bundle**
-   - Make sure your GitHub repository Secrets (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`) are configured in `Settings → Secrets and variables → Actions`.
-   - Download `EarthKitchen-playstore-release.aab` from the **Build Play Store AAB** GitHub Actions workflow artifact or the `v1.1.0` GitHub Release assets.
-3. **Add Play App Signing & Android OAuth SHA-1**
-   - Enroll the app in **Google Play App Signing** when uploading the first `.aab`.
-   - Copy the **App signing key certificate SHA-1** from `Release → Setup → App integrity` in Play Console and register an Android OAuth Client ID (if distributing natively) alongside your Web OAuth Client ID.
-4. **Complete Store Listing & Graphics**
-   - **App Name:** EarthKitchen — Global & Indian AI Chef
-   - **Package ID:** `io.github.studentcybrarians.earthkitchen`
-   - **Category:** Food & Drink
-   - **Graphics Needed:** 512×512 Hi-res icon, 1024×500 Feature graphic, and at least 2 phone screenshots.
-5. **Privacy Policy & Data Safety Declaration**
-   - Host a public Privacy Policy URL (e.g., on GitHub Pages) stating that:
-     - Cooking history is stored locally on-device in IndexedDB (`earthkitchen_history_v1`).
-     - API keys / Google OAuth tokens are sealed on-device with AES-GCM Web Crypto and sent only directly to Google Gemini APIs when the user triggers AI requests.
-     - Camera/microphone access is used solely for optional Live Stove Assistant and Fridge Scan features.
-   - Declare `CAMERA` and `RECORD_AUDIO` as optional user-initiated features in the Play Console App Content section.
-6. **Upload to Internal Testing → Closed Testing → Production**
-   - Upload `EarthKitchen-playstore-release.aab` to **Internal testing** first, verify on your Android device, then submit for Play Store production review.
+## Exact Steps to Publish Publicly on Google Play Store
 
-> **Optional Automation:** You can add `PLAY_SERVICE_ACCOUNT_JSON` to `.github/workflows/build-playstore-aab.yml` using `r0adkll/upload-google-play@v1` once your Play Console app entry exists.
+1. **Register Google Play Console Developer Profile**
+   - Sign in at https://play.google.com/console with your Google Account, pay the one-time **\$25** fee, and complete Google's **ID & phone verification**.
+2. **Add Release Keystore Secrets to GitHub (Required for Play Store)**
+   - Play Store rejects `-debug.aab` builds. Generate a `.jks` upload keystore once:
+     ```bash
+     keytool -genkey -v -keystore earthkitchen-release.jks -alias earthkitchen -keyalg RSA -keysize 2048 -validity 10000
+     ```
+   - Encode it to Base64 and add these 4 secrets in `GitHub Repo → Settings → Secrets and variables → Actions`:
+     - `KEYSTORE_BASE64`
+     - `KEYSTORE_PASSWORD`
+     - `KEY_ALIAS` (`earthkitchen`)
+     - `KEY_PASSWORD`
+   - Re-run **Build Play Store AAB** (or push a new tag) to produce **`EarthKitchen-playstore-release.aab`**.
+3. **Create App & Complete Store Setup in Play Console**
+   - **App name:** `Earth's Kitchen — Bhumiya Adugemane`
+   - **Category:** Food & Drink · **Free**
+   - **Privacy Policy URL:** `https://student-cybrarians.github.io/earth-kitchen/privacy.html`
+   - **Account/Data Deletion URL:** `https://student-cybrarians.github.io/earth-kitchen/delete-account.html`
+   - **Data Safety:** Declare local device storage, optional Camera (`Fridge Scan` & `Live Stove Assistant`), optional Microphone (`Live Voice`), and no third-party ad-SDK tracking (update Data Safety later if you add AdMob!).
+   - **Graphics:** 512×512 icon, 1024×500 feature graphic, and 2+ phone screenshots.
+4. **First Upload (Manual Once in Play Console)**
+   - Upload `EarthKitchen-playstore-release.aab` into **Internal Testing** / **Closed Testing**.
+   - *(Note: New personal Play Console accounts require a 14-day closed test with opted-in testers before unlocking Production public release.)*
+5. **Enable Hands-Free Auto-Uploads for Future Versions**
+   - Create a Play Console Google Cloud Service Account JSON (`PLAY_SERVICE_ACCOUNT_JSON` secret in GitHub Actions).
+   - Once set alongside the keystore secrets, `.github/workflows/build-playstore-aab.yml` automatically uploads future tagged releases (`internal` by default, or set repo variable `PLAY_TRACK=production`).

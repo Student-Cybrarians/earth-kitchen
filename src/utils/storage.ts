@@ -1,8 +1,10 @@
 import type { AuthPreference, GoogleAuthSession } from '../types/auth';
 import type {
+  AppLanguageCode,
   Dish,
   GroceryItem,
   HomeLayoutMode,
+  LanguageScopeMode,
   MacroMode,
   SpiceLevel,
   StudioPalette,
@@ -31,6 +33,8 @@ const KEYS = {
   studioPalette: 'ek_studio_palette_v2',
   pantryIds: 'ek_pantry_selected_ids',
   pantryCustom: 'ek_pantry_custom_items',
+  languageCode: 'ek_language_code_v1',
+  languageScope: 'ek_language_scope_v1',
 };
 
 function safeRead<T>(key: string, fallback: T): T {
@@ -223,4 +227,25 @@ export const storage = {
 
   getPantryCustomItems: (): string[] => safeRead<string[]>(KEYS.pantryCustom, []),
   setPantryCustomItems: (items: string[]) => safeWrite(KEYS.pantryCustom, items),
+
+  getLanguageCode: (): AppLanguageCode => {
+    const val = localStorage.getItem(KEYS.languageCode) as AppLanguageCode | null;
+    if (
+      val &&
+      ['en', 'kn', 'kanglish', 'hi', 'hinglish', 'ta', 'te', 'ml', 'es', 'fr', 'ja'].includes(val)
+    ) {
+      return val;
+    }
+    return 'en';
+  },
+  setLanguageCode: (code: AppLanguageCode) => localStorage.setItem(KEYS.languageCode, code),
+
+  getLanguageScope: (): LanguageScopeMode => {
+    const val = localStorage.getItem(KEYS.languageScope) as LanguageScopeMode | null;
+    if (val && ['both', 'app-only', 'recipe-only'].includes(val)) {
+      return val;
+    }
+    return 'both';
+  },
+  setLanguageScope: (scope: LanguageScopeMode) => localStorage.setItem(KEYS.languageScope, scope),
 };

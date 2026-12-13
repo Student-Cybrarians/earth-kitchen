@@ -22,6 +22,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   APP_LICENSE_NAME,
   APP_NAME,
+  APP_SUBTITLE,
   APP_VERSION,
   APP_VERSION_CODE,
   GITHUB_OWNER,
@@ -529,10 +530,10 @@ export function CommunityHubModal({
                   </span>
                 </div>
                 <h3 className="font-display text-2xl font-bold text-stone-50">
-                  {APP_NAME} — Global &amp; Indian Culinary Studio
+                  {APP_NAME} — Bhumiya Adugemane
                 </h3>
                 <p className="text-xs text-amber-300/90">
-                  ಅರ್ಥ್‌ಕಿಚನ್ · EarthKitchen (Namma Aduge) · अर्थकिचन
+                  {APP_SUBTITLE}
                 </p>
                 <p className="text-xs leading-relaxed text-stone-300">
                   Built to teach anyone how to cook authentic dishes from every continent, country, and state—with deep coverage across North, South, East, and West Indian state kitchens, live macro nutrition tuning, step-by-step sensory visuals, ingredient matching, and real-time Gemini AI camera coaching.

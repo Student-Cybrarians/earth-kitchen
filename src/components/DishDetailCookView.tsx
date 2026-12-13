@@ -7,6 +7,7 @@ import {
   Clock,
   Heart,
   ImagePlus,
+  Loader2,
   Mic,
   MicOff,
   ShoppingCart,
@@ -16,9 +17,17 @@ import {
   UtensilsCrossed,
   Volume2,
 } from 'lucide-react';
+import { translateDishWithGemini } from '../services/recipeTranslator';
 import { resolveRealIngredientPhotos } from '../services/realImageService';
 import type { ResolvedAiCredential } from '../types/auth';
-import type { Dish, GroceryItem, MacroMode, SpiceLevel } from '../types/culinary';
+import type {
+  AppLanguageCode,
+  Dish,
+  GroceryItem,
+  MacroMode,
+  SpiceLevel,
+} from '../types/culinary';
+import { getUiStrings, type UiStrings } from '../utils/i18n';
 import { dishCoverKey, dishStepKey, type MediaMap } from '../utils/mediaStorage';
 import {
   ACCEPTED_IMAGE_INPUT,
@@ -56,6 +65,9 @@ interface DishDetailCookViewProps {
   credential: ResolvedAiCredential;
   textModel: string;
   liveModel: string;
+  uiStrings?: UiStrings;
+  recipeUiStrings?: UiStrings;
+  recipeLanguage?: AppLanguageCode;
   onOpenSettings: () => void;
   onHistoryEvent?: (eventType: 'step_completed' | 'chef_question', detail?: string) => void;
 }
@@ -81,9 +93,17 @@ export function DishDetailCookView({
   credential,
   textModel,
   liveModel,
+  uiStrings,
+  recipeUiStrings,
+  recipeLanguage = 'en',
   onOpenSettings,
   onHistoryEvent,
 }: DishDetailCookViewProps) {
+  const ui = uiStrings ?? getUiStrings('en');
+  const rUi = recipeUiStrings ?? getUiStrings(recipeLanguage);
+  const [translatedDish, setTranslatedDish] = useState<Dish | null>(null);
+  const [translatingRecipe, setTranslatingRecipe] = useState(false);
+  const activeDish = recipeLanguage !== 'en' && translatedDish ? translatedDish : dish;
   const [servings, setServings] = useState(dish.baseServings);
   const [checkedIngIds, setCheckedIngIds] = useState<string[]>([]);
   const [currentStepIdx, setCurrentStepIdx] = useState(0);
@@ -122,11 +142,37 @@ export function DishDetailCookView({
     setCurrentStepIdx(0);
     setCompletedSteps([]);
     setNote(storage.getDishNote(dish.id));
+    setTranslatedDish(null);
   }, [dish.id, dish.baseServings]);
 
+  useEffect(() => {
+    if (recipeLanguage === 'en') {
+      setTranslatedDish(null);
+      setTranslatingRecipe(false);
+      return;
+    }
+    let cancelled = false;
+    setTranslatingRecipe(true);
+    void translateDishWithGemini({
+      dish,
+      targetLang: recipeLanguage,
+      credential,
+      model: textModel,
+    })
+      .then((res) => {
+        if (!cancelled) setTranslatedDish(res);
+      })
+      .finally(() => {
+        if (!cancelled) setTranslatingRecipe(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [dish, recipeLanguage, credential, textModel]);
+
   const adapted = useMemo(
-    () => adaptDish(dish, macroMode, servings, spiceLevel),
-    [dish, macroMode, servings, spiceLevel],
+    () => adaptDish(activeDish, macroMode, servings, spiceLevel),
+    [activeDish, macroMode, servings, spiceLevel],
   );
 
   useEffect(() => {
@@ -140,10 +186,10 @@ export function DishDetailCookView({
     };
   }, [dish.id, macroMode]);
 
-  const activeStep = dish.steps[currentStepIdx] ?? dish.steps[0];
+  const activeStep = activeDish.steps[currentStepIdx] ?? activeDish.steps[0];
 
   const speakStep = (stepIndex: number) => {
-    const st = dish.steps[stepIndex];
+    const st = activeDish.steps[stepIndex];
     if (!st || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(
@@ -282,7 +328,7 @@ export function DishDetailCookView({
           className="inline-flex items-center gap-2 rounded-xl border border-stone-800 bg-stone-900 px-3.5 py-2 text-xs font-semibold text-stone-200 hover:bg-stone-800 cursor-pointer"
         >
           <ArrowLeft className="h-4 w-4" />
-          Back to Atlas
+          {ui.backToRecipes}
         </button>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -423,13 +469,19 @@ export function DishDetailCookView({
               )}
             </div>
             <h1 className="text-2xl font-extrabold text-stone-50 sm:text-3xl">
-              {dish.name}{' '}
-              {dish.nativeName && (
-                <span className="text-lg font-normal text-stone-400">({dish.nativeName})</span>
+              {activeDish.name}{' '}
+              {activeDish.nativeName && (
+                <span className="text-lg font-normal text-stone-400">({activeDish.nativeName})</span>
               )}
             </h1>
-            <p className="text-sm text-stone-300">{dish.tagline}</p>
-            <p className="text-xs leading-relaxed text-stone-400 pt-1">{dish.culturalStory}</p>
+            <p className="text-sm text-stone-300">{activeDish.tagline}</p>
+            <p className="text-xs leading-relaxed text-stone-400 pt-1">{activeDish.culturalStory}</p>
+            {translatingRecipe && (
+              <div className="inline-flex items-center gap-1.5 rounded-lg border border-orange-500/30 bg-orange-500/10 px-2.5 py-1 text-[11px] text-orange-200">
+                <Loader2 className="h-3 w-3 animate-spin" />
+                {rUi.translatingBanner}
+              </div>
+            )}
             {mediaError && <p className="text-xs text-rose-400 pt-1">{mediaError}</p>}
           </div>
 
@@ -469,10 +521,10 @@ export function DishDetailCookView({
           <div>
             <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-stone-400 mb-2">
               <ChefHat className="h-3.5 w-3.5 text-orange-400" />
-              Ways to Cook (Core Techniques)
+              {rUi.waysToCookHeading}
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {dish.cookingMethods.map((m) => (
+              {activeDish.cookingMethods.map((m) => (
                 <span
                   key={m}
                   className="rounded-lg border border-orange-500/25 bg-orange-500/10 px-2.5 py-1 text-xs font-medium text-orange-200"
@@ -573,7 +625,7 @@ export function DishDetailCookView({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-base font-bold text-stone-100">
-                  Ingredients ({adapted.servings} servings)
+                  {rUi.ingredientsHeading} ({adapted.servings})
                 </h2>
                 <p className="text-xs text-stone-400">
                   Check off what you already have in your kitchen
@@ -585,7 +637,7 @@ export function DishDetailCookView({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-stone-800 px-3 py-1.5 text-xs font-semibold text-stone-200 hover:bg-orange-500 hover:text-stone-950 transition cursor-pointer"
               >
                 <ShoppingCart className="h-3.5 w-3.5" />
-                {addedFeedback ? 'Added Missing Items!' : 'Add Unchecked to Grocery'}
+                {addedFeedback ? '✓' : rUi.addAllGrocery}
               </button>
             </div>
 
@@ -662,10 +714,10 @@ export function DishDetailCookView({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-base font-bold text-stone-100">
-                  Step-by-Step Cooking Guide
+                  {rUi.stepsHeading}
                 </h2>
                 <p className="text-xs text-stone-400">
-                  Tap any step to focus · Chef AI automatically follows your active step
+                  {rUi.stepsSubheading}
                 </p>
               </div>
               <button
@@ -674,18 +726,18 @@ export function DishDetailCookView({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-stone-800 px-3 py-1.5 text-xs font-semibold text-stone-200 hover:bg-stone-700 cursor-pointer"
               >
                 <Volume2 className="h-3.5 w-3.5 text-orange-400" />
-                Read Step Aloud
+                {rUi.readStepAloud}
               </button>
             </div>
 
             {adapted.stepTips.length > 0 && (
               <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3 text-xs text-emerald-200">
-                <strong>{adapted.macroLabel} Tip:</strong> {adapted.stepTips.join(' ')}
+                <strong>{adapted.macroLabel}:</strong> {adapted.stepTips.join(' ')}
               </div>
             )}
 
             <div className="space-y-3">
-              {dish.steps.map((st, idx) => {
+              {activeDish.steps.map((st, idx) => {
                 const isActive = idx === currentStepIdx;
                 const isDone = completedSteps.includes(st.stepNumber);
                 const customStepImg = mediaMap[dishStepKey(dish.id, st.stepNumber)];
@@ -817,11 +869,11 @@ export function DishDetailCookView({
                     )}
 
                     <div className="mt-3 rounded-xl bg-stone-900/90 border border-stone-800/80 px-3 py-2 text-xs text-amber-200">
-                      <strong>👀 Sensory Cue:</strong> {st.sensoryCue}
+                      <strong>👀 {rUi.sensoryCueLabel}:</strong> {st.sensoryCue}
                     </div>
                     {st.tip && (
                       <p className="mt-2 text-xs text-stone-400">
-                        <strong>💡 Pro Tip:</strong> {st.tip}
+                        <strong>💡 {rUi.proTipLabel}:</strong> {st.tip}
                       </p>
                     )}
                   </div>
@@ -837,13 +889,13 @@ export function DishDetailCookView({
                 onClick={() => setCurrentStepIdx((i) => Math.max(0, i - 1))}
                 className="rounded-xl border border-stone-800 bg-stone-950 px-4 py-2 text-xs font-semibold text-stone-200 disabled:opacity-40 cursor-pointer"
               >
-                ← Previous Step
+                {rUi.previousStep}
               </button>
               <button
                 type="button"
-                disabled={currentStepIdx >= dish.steps.length - 1}
+                disabled={currentStepIdx >= activeDish.steps.length - 1}
                 onClick={() => {
-                  const currStep = dish.steps[currentStepIdx];
+                  const currStep = activeDish.steps[currentStepIdx];
                   if (currStep && !completedSteps.includes(currStep.stepNumber)) {
                     setCompletedSteps((p) => [...p, currStep.stepNumber]);
                     onHistoryEvent?.(
@@ -851,11 +903,11 @@ export function DishDetailCookView({
                       `Completed Step ${currStep.stepNumber}: ${currStep.title}`,
                     );
                   }
-                  setCurrentStepIdx((i) => Math.min(dish.steps.length - 1, i + 1));
+                  setCurrentStepIdx((i) => Math.min(activeDish.steps.length - 1, i + 1));
                 }}
                 className="rounded-xl bg-orange-500 px-4 py-2 text-xs font-bold text-stone-950 hover:bg-orange-400 disabled:opacity-40 cursor-pointer"
               >
-                Next Step →
+                {rUi.nextStep}
               </button>
             </div>
           </section>
@@ -864,7 +916,7 @@ export function DishDetailCookView({
           <section className="rounded-2xl border border-stone-800 bg-stone-900/60 p-4 space-y-2">
             <div className="flex items-center gap-2 text-xs font-bold text-stone-300">
               <Bookmark className="h-3.5 w-3.5 text-amber-400" />
-              My Kitchen Notes (Saved Offline)
+              {rUi.notesHeading}
             </div>
             <textarea
               rows={2}
@@ -883,7 +935,7 @@ export function DishDetailCookView({
         <div className="lg:col-span-5">
           <div className="lg:sticky lg:top-28">
             <ChefLiveStudio
-              dish={dish}
+              dish={activeDish}
               macroMode={macroMode}
               servings={servings}
               spiceLevel={spiceLevel}
@@ -891,6 +943,7 @@ export function DishDetailCookView({
               credential={credential}
               textModel={textModel}
               liveModel={liveModel}
+              recipeLanguage={recipeLanguage}
               onOpenSettings={onOpenSettings}
               onChefQuestion={(q) => onHistoryEvent?.('chef_question', q)}
             />

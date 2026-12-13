@@ -1,6 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import type { ResolvedAiCredential } from '../types/auth';
 import type {
+  AppLanguageCode,
   ChatMessage,
   ContinentId,
   CookingStep,
@@ -11,6 +12,7 @@ import type {
   MacroMode,
   SpiceLevel,
 } from '../types/culinary';
+import { getLanguageMeta } from '../utils/i18n';
 import { extractInlineImageMimeAndData } from '../utils/mediaUpload';
 import { adaptDish } from '../utils/recipeEngine';
 import { checkClientRateLimit, sanitizeUserText } from '../utils/security';
@@ -120,6 +122,7 @@ export interface GenerateDishParams {
   dietPreference?: DietType | 'Any';
   pantryIngredients?: string[];
   macroMode?: MacroMode;
+  recipeLanguage?: AppLanguageCode;
   credential: ResolvedAiCredential;
   model?: string;
 }
@@ -152,12 +155,17 @@ export async function generateRegionalDish(params: GenerateDishParams): Promise<
       ? `\nAvailable Kitchen Pantry Ingredients (PRIORITIZE using these exact items as core ingredients; keep extra staples minimal):\n- ${safePantry.join(', ')}`
       : '';
 
+  const langConstraint =
+    params.recipeLanguage && params.recipeLanguage !== 'en'
+      ? `\nLanguage Requirement: Write "name", "tagline", "culturalStory", "cookingMethods", "ingredients[].name", and all "steps[]" text strictly in ${getLanguageMeta(params.recipeLanguage).geminiName} while keeping JSON property keys in English.`
+      : '';
+
   const safeQuery = sanitizeUserText(params.query, 240);
 
   const prompt = `You are a master regional chef & culinary nutritionist covering every continent, country, and state on Earth, with extraordinary depth in Indian North, South, East, and West state cuisines.
 
 Create a deeply authentic, step-by-step recipe for: "${safeQuery}"
-${regionPrompt ? `Target Geography & Constraints: ${regionPrompt}` : ''}${pantryConstraint}
+${regionPrompt ? `Target Geography & Constraints: ${regionPrompt}` : ''}${pantryConstraint}${langConstraint}
 
 Return STRICT VALID JSON matching this exact TypeScript shape (no markdown commentary):
 {
@@ -253,11 +261,16 @@ export function buildDishSystemContext(
   servings: number,
   spiceLevel: SpiceLevel,
   currentStepIndex: number,
+  recipeLanguage: AppLanguageCode = 'en',
 ): string {
   const adapted = adaptDish(dish, macroMode, servings, spiceLevel);
   const currentStep = dish.steps[currentStepIndex];
+  const langLine =
+    recipeLanguage !== 'en'
+      ? `\n- Reply Language: Strictly reply in ${getLanguageMeta(recipeLanguage).geminiName}.`
+      : '';
 
-  return `You are EarthKitchen Live Chef — a warm, razor-sharp culinary instructor guiding the user hands-on while they cook.
+  return `You are Earth's Kitchen (Bhumiya Adugemane) Live Chef — a warm, razor-sharp culinary instructor guiding the user hands-on while they cook.
 ACTIVE DISH CONTEXT:
 - Dish: ${dish.name} (${dish.nativeName || ''})
 - Origin: ${dish.continent} > ${dish.country} > ${dish.state}${dish.indiaZone ? ` (${dish.indiaZone} India)` : ''}
@@ -267,7 +280,7 @@ ACTIVE DISH CONTEXT:
 - Servings: ${servings} | Spice Level: ${spiceLevel}
 - Scaled Ingredients: ${adapted.ingredients.map((i) => `${i.name} (${i.displayAmount})`).join('; ')}
 - Active Swaps: ${adapted.swaps.map((s) => `${s.replace ?? 'Add'} -> ${s.with}`).join('; ') || 'None'}
-- Current Step (${currentStepIndex + 1}/${dish.steps.length}): ${currentStep ? `${currentStep.title} — ${currentStep.instruction} [Heat: ${currentStep.heat}] [Cue: ${currentStep.sensoryCue}]` : 'Overview'}
+- Current Step (${currentStepIndex + 1}/${dish.steps.length}): ${currentStep ? `${currentStep.title} — ${currentStep.instruction} [Heat: ${currentStep.heat}] [Cue: ${currentStep.sensoryCue}]` : 'Overview'}${langLine}
 
 GUIDELINES:
 1. Answer doubts concisely, practically, and directly using the active dish, ingredients, and macro mode above.
@@ -284,6 +297,7 @@ export async function askDishChef(params: {
   history: ChatMessage[];
   question: string;
   imageBase64?: string;
+  recipeLanguage?: AppLanguageCode;
   credential: ResolvedAiCredential;
   model?: string;
 }): Promise<string> {
@@ -294,6 +308,7 @@ export async function askDishChef(params: {
     params.servings,
     params.spiceLevel,
     params.currentStepIndex,
+    params.recipeLanguage ?? 'en',
   );
 
   const recentTranscript = params.history
