@@ -5,7 +5,6 @@ import {
   Check,
   ChefHat,
   Clock,
-  Flame,
   Heart,
   ImagePlus,
   Mic,
@@ -13,7 +12,6 @@ import {
   ShoppingCart,
   Sparkles,
   Sun,
-  Timer,
   Trash2,
   UtensilsCrossed,
   Volume2,
@@ -29,6 +27,7 @@ import {
 } from '../utils/mediaUpload';
 import { getDishArtworkDataUri } from '../utils/dishArtwork';
 import { getIngredientVisual } from '../utils/ingredientVisuals';
+import { formatMultilingualProductLine } from '../utils/productNames';
 import { adaptDish } from '../utils/recipeEngine';
 import { storage } from '../utils/storage';
 import { getStepSceneMeta, type StepSceneType } from '../utils/stepVisuals';
@@ -643,7 +642,10 @@ export function DishDetailCookView({
                             </span>
                           )}
                         </span>
-                        <span className="block text-[10px] text-stone-500">{visual.label}</span>
+                        <span className="block truncate text-[10px] text-stone-400">
+                          {formatMultilingualProductLine(ing.name)}
+                        </span>
+                        <span className="block text-[9px] text-stone-500">{visual.label}</span>
                       </span>
                     </span>
                     <span className="shrink-0 font-bold text-orange-300">{ing.displayAmount}</span>
@@ -687,6 +689,7 @@ export function DishDetailCookView({
                 const customStepImg = mediaMap[dishStepKey(dish.id, st.stepNumber)];
                 const stepImg = customStepImg || st.mediaUrl;
                 const stepBadge = getMediaBadgeLabel(stepImg);
+                const stepMeta = getStepSceneMeta(st);
                 return (
                   <div
                     key={st.stepNumber}
@@ -722,14 +725,19 @@ export function DishDetailCookView({
                           {isDone ? <Check className="h-4 w-4" /> : st.stepNumber}
                         </button>
                         <div>
-                          <h3 className="text-sm font-bold text-stone-100">{st.title}</h3>
+                          <h3 className="text-sm font-bold text-stone-100">
+                            <span className="mr-1.5" aria-hidden="true">
+                              {stepMeta.emoji}
+                            </span>
+                            {st.title}
+                          </h3>
                           <span className="text-[11px] text-stone-400">{st.technique}</span>
                         </div>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="inline-flex items-center gap-1 rounded-full bg-stone-800 px-2.5 py-0.5 text-[11px] font-medium text-rose-300">
-                          <Flame className="h-3 w-3" />
+                          <span>{stepMeta.heatEmoji}</span>
                           {st.heat} Heat
                         </span>
                         {st.durationSeconds && (
@@ -741,7 +749,7 @@ export function DishDetailCookView({
                             }}
                             className="inline-flex items-center gap-1 rounded-full bg-orange-500/20 border border-orange-500/30 px-2.5 py-0.5 text-[11px] font-semibold text-orange-300 hover:bg-orange-500 hover:text-stone-950 cursor-pointer"
                           >
-                            <Timer className="h-3 w-3" />
+                            <span>⏱️</span>
                             {Math.max(1, Math.round(st.durationSeconds / 60))}m Timer
                           </button>
                         )}
@@ -800,11 +808,11 @@ export function DishDetailCookView({
                     )}
 
                     <div className="mt-3 rounded-xl bg-stone-900/90 border border-stone-800/80 px-3 py-2 text-xs text-amber-200">
-                      <strong>Sensory Cue:</strong> {st.sensoryCue}
+                      <strong>👀 Sensory Cue:</strong> {st.sensoryCue}
                     </div>
                     {st.tip && (
                       <p className="mt-2 text-xs text-stone-400">
-                        <strong>Pro Tip:</strong> {st.tip}
+                        <strong>💡 Pro Tip:</strong> {st.tip}
                       </p>
                     )}
                   </div>

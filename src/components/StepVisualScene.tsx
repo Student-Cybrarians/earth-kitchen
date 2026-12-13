@@ -117,7 +117,9 @@ export function StepVisualScene({ step, realSceneUrl }: StepVisualSceneProps) {
         </div>
         <p className="text-[11px] text-stone-400">
           Visual Stage: <strong className="text-stone-200">{step.technique}</strong> · Burner:{' '}
-          <strong className="text-amber-300">{step.heat}</strong>
+          <strong className="text-amber-300">
+            {meta.heatEmoji} {step.heat}
+          </strong>
         </p>
       </div>
     </div>

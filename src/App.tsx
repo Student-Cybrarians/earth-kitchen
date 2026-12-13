@@ -485,8 +485,8 @@ export function App() {
               <div className="text-base font-extrabold tracking-tight text-stone-50">
                 EarthKitchen
               </div>
-              <div className="text-[11px] text-stone-400">
-                Global & Indian (N/S/E/W) Live Culinary Studio
+              <div className="text-[10px] text-stone-400 leading-tight">
+                ಅರ್ಥ್‌ಕಿಚನ್ · EarthKitchen (Namma Aduge) · अर्थकिचन
               </div>
             </div>
           </button>

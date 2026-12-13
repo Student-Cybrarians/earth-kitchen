@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CURATED_DISHES } from '../data/dishes';
 import { getDishArtworkDataUri } from './dishArtwork';
 import { getIngredientVisual } from './ingredientVisuals';
+import { formatMultilingualProductLine } from './productNames';
 import { getStepSceneMeta } from './stepVisuals';
 
 describe('Dish, Ingredient & Step visual generators', () => {
@@ -24,10 +25,23 @@ describe('Dish, Ingredient & Step visual generators', () => {
     expect(getIngredientVisual('Large eggplant + 2 tomatoes', 'produce').emoji).toBe('🍆');
   });
 
-  it('maps cooking steps accurately to prep, temper, sear, simmer, steam, and plate scenes', () => {
+  it('maps cooking steps accurately to prep, temper, sear, simmer, steam, and plate scenes with emojis', () => {
     const dosa = CURATED_DISHES.find((d) => d.id === 'in-south-masala-dosa')!;
     expect(getStepSceneMeta(dosa.steps[0]).scene).toBe('temper');
+    expect(getStepSceneMeta(dosa.steps[0]).emoji).toBe('🫗');
     expect(getStepSceneMeta(dosa.steps[1]).scene).toBe('sear');
+    expect(getStepSceneMeta(dosa.steps[1]).emoji).toBe('🍳');
     expect(getStepSceneMeta(dosa.steps[2]).scene).toBe('sear');
+    expect(getStepSceneMeta(dosa.steps[2]).heatEmoji).toBe('🔥');
+  });
+
+  it('formats product names in Kannada · Kanglish · Hindi order', () => {
+    expect(formatMultilingualProductLine('Boiled potatoes (roughly mashed)')).toBe(
+      'ಆಲೂಗಡ್ಡೆ · Alugadde · आलू',
+    );
+    expect(formatMultilingualProductLine('Desi ghee')).toBe('ತುಪ್ಪ · Tuppa · घी');
+    expect(formatMultilingualProductLine('Boneless chicken thighs')).toBe(
+      'ಕೋಳಿ ಮಾಂಸ · Koli mamsa · चिकन',
+    );
   });
 });
