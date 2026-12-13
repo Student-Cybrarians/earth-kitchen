@@ -5,7 +5,9 @@ import {
   Globe2,
   Heart,
   History,
+  Info,
   Loader2,
+  MessageSquareHeart,
   RefreshCw,
   Search,
   Settings,
@@ -18,6 +20,7 @@ import { useRegisterSW } from 'virtual:pwa-register/react';
 import { AiDishGeneratorModal } from './components/AiDishGeneratorModal';
 import { AtlasExplorer } from './components/AtlasExplorer';
 import { BentoHomeShowcase } from './components/BentoHomeShowcase';
+import { CommunityHubModal, type HubTab } from './components/CommunityHubModal';
 import { DishCard } from './components/DishCard';
 import { DishDetailCookView } from './components/DishDetailCookView';
 import { FridgeScannerModal } from './components/FridgeScannerModal';
@@ -64,6 +67,7 @@ import {
   type HistoryEventType,
   type UserHistoryEntry,
 } from './utils/historyDb';
+import { profileStore, type UserProfile } from './utils/profileStore';
 import {
   dishCoverKey,
   dishStepKey,
@@ -147,15 +151,26 @@ export function App() {
   const [fridgeOpen, setFridgeOpen] = useState(false);
   const [groceryOpen, setGroceryOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [hubOpen, setHubOpen] = useState(false);
+  const [hubTab, setHubTab] = useState<HubTab>('profile');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [updatesOpen, setUpdatesOpen] = useState(false);
 
-  // Per-user history state
+  const openHub = useCallback((tab: HubTab) => {
+    setHubTab(tab);
+    setHubOpen(true);
+  }, []);
+
+  // Per-user profile & history state
   const activeIdentity = useMemo(
     () => getActiveUserIdentity(googleSession),
     [googleSession],
   );
+  const [activeProfile, setActiveProfile] = useState<UserProfile>(() =>
+    profileStore.getProfile(getActiveUserIdentity(storage.getGoogleSession()).userId),
+  );
   const [historyEntries, setHistoryEntries] = useState<UserHistoryEntry[]>([]);
+  const [guestHistoryCount, setGuestHistoryCount] = useState(0);
   const [allHistoryUsers, setAllHistoryUsers] = useState<
     { userId: string; userName: string; count: number }[]
   >([]);
@@ -191,12 +206,31 @@ export function App() {
   // Multi-timer engine
   const [timers, setTimers] = useState<ActiveTimer[]>([]);
 
+  const applyRestoredProfile = useCallback((restored: UserProfile, isReturningOrGuest: boolean) => {
+    setActiveProfile(restored);
+    if (isReturningOrGuest || restored.favorites.length > 0) {
+      setFavorites(restored.favorites);
+    }
+    if (isReturningOrGuest || restored.pantryIds.length > 0) {
+      setPantryIds(restored.pantryIds);
+    }
+    if (isReturningOrGuest || restored.pantryCustomItems.length > 0) {
+      setPantryCustom(restored.pantryCustomItems);
+    }
+    setMacroMode(restored.defaultMacroMode);
+    setSpiceLevel(restored.defaultSpiceLevel);
+  }, []);
+
   useEffect(() => {
     void storage.loadApiKeySecure().then((key) => {
       if (key) setApiKey(key);
     });
     void storage.loadGoogleSessionSecure().then((sess) => {
-      if (sess) setGoogleSession(sess);
+      if (sess) {
+        setGoogleSession(sess);
+        const restored = profileStore.upsertOnLogin(sess);
+        applyRestoredProfile(restored, restored.loginCount > 1);
+      }
     });
     void mediaStorage.getAll().then(setMediaMap);
     void loadCuratedRealDishAndScenePhotos().then(({ dishes, scenes }) => {
@@ -206,17 +240,34 @@ export function App() {
   }, []);
 
   const refreshHistory = useCallback(async () => {
-    const [entries, users] = await Promise.all([
+    const [entries, users, guestRows] = await Promise.all([
       historyDb.listByUser(activeIdentity.userId),
       historyDb.listAllUsersSummary(),
+      activeIdentity.userId !== 'guest'
+        ? historyDb.listByUser('guest')
+        : Promise.resolve([] as UserHistoryEntry[]),
     ]);
     setHistoryEntries(entries);
     setAllHistoryUsers(users);
+    setGuestHistoryCount(guestRows.length);
   }, [activeIdentity.userId]);
 
   useEffect(() => {
+    setActiveProfile(profileStore.getProfile(activeIdentity.userId));
     void refreshHistory();
-  }, [refreshHistory]);
+  }, [activeIdentity.userId, refreshHistory]);
+
+  // Keep user's active cooking preferences, favorites & pantry preserved under their profile
+  useEffect(() => {
+    const synced = profileStore.syncWorkspaceState(activeIdentity.userId, {
+      defaultMacroMode: macroMode,
+      defaultSpiceLevel: spiceLevel,
+      favorites,
+      pantryIds,
+      pantryCustomItems: pantryCustom,
+    });
+    setActiveProfile(synced);
+  }, [activeIdentity.userId, macroMode, spiceLevel, favorites, pantryIds, pantryCustom]);
 
   const logUserHistory = useCallback(
     (eventType: HistoryEventType, opts?: { dish?: Dish; detail?: string }) => {
@@ -818,12 +869,9 @@ export function App() {
 
             <button
               type="button"
-              onClick={() => setSettingsOpen(true)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer ${
-                resolvedCredential.mode !== 'none'
-                  ? 'border-stone-800 bg-stone-900 text-stone-200 hover:bg-stone-800'
-                  : 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
-              }`}
+              onClick={() => openHub('profile')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-900 px-3 py-2 text-xs font-semibold text-stone-200 hover:bg-stone-800 cursor-pointer"
+              title="Chef Profile, Preserved History & Backup"
             >
               {googleSession?.user.picture ? (
                 <img
@@ -831,17 +879,51 @@ export function App() {
                   alt={googleSession.user.name}
                   className="h-4 w-4 rounded-full"
                 />
-              ) : googleSession ? (
-                <UserCircle2 className="h-3.5 w-3.5 text-sky-400" />
               ) : (
-                <Settings className="h-3.5 w-3.5" />
+                <UserCircle2 className="h-3.5 w-3.5 text-sky-400" />
               )}
               <span className="hidden sm:inline">
+                {activeProfile.nickname ||
+                  (googleSession ? googleSession.user.name.split(' ')[0] : 'Profile')}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openHub('about')}
+              className="hidden xl:inline-flex items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-900 px-2.5 py-2 text-xs font-semibold text-stone-300 hover:bg-stone-800 cursor-pointer"
+              title="About EarthKitchen"
+            >
+              <Info className="h-3.5 w-3.5 text-orange-400" />
+              About
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openHub('feedback')}
+              className="hidden xl:inline-flex items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-900 px-2.5 py-2 text-xs font-semibold text-stone-300 hover:bg-stone-800 cursor-pointer"
+              title="Send Feedback & Ideas"
+            >
+              <MessageSquareHeart className="h-3.5 w-3.5 text-rose-400" />
+              Feedback
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer ${
+                resolvedCredential.mode !== 'none'
+                  ? 'border-stone-800 bg-stone-900 text-stone-200 hover:bg-stone-800'
+                  : 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+              }`}
+            >
+              <Settings className="h-3.5 w-3.5" />
+              <span className="hidden lg:inline">
                 {googleSession
-                  ? googleSession.user.name.split(' ')[0]
+                  ? 'Google Active'
                   : resolvedCredential.mode === 'api-key'
                     ? 'API Key Active'
-                    : 'Login / API Key'}
+                    : 'Login / Key'}
               </span>
             </button>
           </div>
@@ -1168,6 +1250,53 @@ export function App() {
         )}
       </main>
 
+      {/* Editorial Studio Footer (Direct access to Profile, About, Feedback & License) */}
+      <footer className="border-t border-stone-800/70 bg-stone-950/60 px-4 py-5 text-xs text-stone-400 no-print">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
+          <div>
+            <span className="font-display font-bold text-stone-200">EarthKitchen</span> v{APP_VERSION} ·{' '}
+            <span>Preserving recipes &amp; cooking history per profile</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-4">
+            <button
+              type="button"
+              onClick={() => openHub('profile')}
+              className="hover:text-orange-300 cursor-pointer"
+            >
+              My Profile
+            </button>
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(true)}
+              className="hover:text-orange-300 cursor-pointer"
+            >
+              History ({historyEntries.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => openHub('about')}
+              className="hover:text-orange-300 cursor-pointer"
+            >
+              About
+            </button>
+            <button
+              type="button"
+              onClick={() => openHub('feedback')}
+              className="hover:text-orange-300 cursor-pointer"
+            >
+              Feedback
+            </button>
+            <button
+              type="button"
+              onClick={() => setUpdatesOpen(true)}
+              className="hover:text-orange-300 cursor-pointer"
+            >
+              Updates &amp; MIT License
+            </button>
+          </div>
+        </div>
+      </footer>
+
       {/* Mobile Floating Menu Navigation Bar */}
       <nav
         aria-label="Mobile Navigation"
@@ -1216,11 +1345,19 @@ export function App() {
         </button>
         <button
           type="button"
-          onClick={() => setHistoryOpen(true)}
+          onClick={() => openHub('profile')}
           className="flex flex-col items-center gap-0.5 rounded-xl px-3 py-1.5 text-[10px] font-bold text-stone-300 cursor-pointer"
         >
-          <History className="h-4 w-4" />
-          History
+          <UserCircle2 className="h-4 w-4 text-sky-400" />
+          Profile
+        </button>
+        <button
+          type="button"
+          onClick={() => openHub('feedback')}
+          className="flex flex-col items-center gap-0.5 rounded-xl px-3 py-1.5 text-[10px] font-bold text-stone-300 cursor-pointer"
+        >
+          <MessageSquareHeart className="h-4 w-4 text-rose-400" />
+          Feedback
         </button>
       </nav>
 
@@ -1277,17 +1414,78 @@ export function App() {
       <HistoryModal
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}
-        userName={activeIdentity.userName}
+        userName={activeProfile.nickname || activeIdentity.userName}
         userEmail={activeIdentity.userEmail}
         userId={activeIdentity.userId}
         entries={historyEntries}
         allUsers={allHistoryUsers}
+        guestHistoryCount={guestHistoryCount}
+        onMergeGuestHistory={() => {
+          void historyDb
+            .mergeGuestIntoUser(
+              activeIdentity.userId,
+              activeIdentity.userName,
+              activeIdentity.userEmail,
+            )
+            .then(() => refreshHistory());
+        }}
         onOpenDishById={(dishId) => {
           const found = allLocalDishes.find((d) => d.id === dishId);
           if (found) openDish(found);
         }}
         onClearHistory={() => {
           void historyDb.clearForUser(activeIdentity.userId).then(() => refreshHistory());
+        }}
+      />
+
+      <CommunityHubModal
+        open={hubOpen}
+        initialTab={hubTab}
+        onClose={() => setHubOpen(false)}
+        googleSession={googleSession}
+        profile={activeProfile}
+        lastGoogleProfile={profileStore.getLastGoogleProfile()}
+        savedProfilesCount={profileStore.listProfiles().length}
+        historyEntries={historyEntries}
+        guestHistoryCount={guestHistoryCount}
+        isNativeAndroid={nativeAndroid}
+        onUpdateProfile={(patch) => {
+          const updated = profileStore.updateProfile(activeIdentity.userId, patch);
+          setActiveProfile(updated);
+        }}
+        onMergeGuestHistory={() => {
+          void historyDb
+            .mergeGuestIntoUser(
+              activeIdentity.userId,
+              activeIdentity.userName,
+              activeIdentity.userEmail,
+            )
+            .then(() => refreshHistory());
+        }}
+        onImportBackup={async (rawJson) => {
+          const parsed = profileStore.parseBackupJson(rawJson);
+          if (!parsed) throw new Error('Could not parse backup JSON file.');
+          if (parsed.profile) {
+            const updated = profileStore.updateProfile(activeIdentity.userId, {
+              nickname: parsed.profile.nickname,
+              homeState: parsed.profile.homeState,
+              bio: parsed.profile.bio,
+              preferredDiet: parsed.profile.preferredDiet,
+            });
+            setActiveProfile(updated);
+          }
+          if (parsed.historyEntries.length > 0) {
+            await historyDb.importEntries(activeIdentity.userId, parsed.historyEntries);
+            await refreshHistory();
+          }
+        }}
+        onOpenHistory={() => setHistoryOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenUpdates={() => setUpdatesOpen(true)}
+        onSubmitFeedback={(fb) => {
+          logUserHistory('chef_question', {
+            detail: `Submitted ${fb.category} feedback (${fb.rating}/5)`,
+          });
         }}
       />
 
@@ -1305,6 +1503,12 @@ export function App() {
         onGoogleSessionChange={(sess) => {
           setGoogleSession(sess);
           storage.setGoogleSession(sess);
+          if (sess) {
+            const restored = profileStore.upsertOnLogin(sess);
+            applyRestoredProfile(restored, restored.loginCount > 1);
+          } else {
+            applyRestoredProfile(profileStore.getProfile('guest'), true);
+          }
         }}
         onOpenUpdates={() => setUpdatesOpen(true)}
         onSave={({ apiKey: key, googleClientId: cid, authPreference: pref, textModel: tm, liveModel: lm }) => {

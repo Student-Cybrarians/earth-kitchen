@@ -180,4 +180,75 @@ export const historyDb = {
       writeFallback(readFallback().filter((e) => e.userId !== userId));
     }
   },
+
+  async mergeGuestIntoUser(
+    targetUserId: string,
+    targetUserName: string,
+    targetUserEmail?: string,
+  ): Promise<number> {
+    if (!targetUserId || targetUserId === 'guest') return 0;
+    const guestEntries = await historyDb.listByUser('guest');
+    if (guestEntries.length === 0) return 0;
+
+    const updated = guestEntries.map((entry) => ({
+      ...entry,
+      userId: targetUserId,
+      userName: targetUserName,
+      userEmail: targetUserEmail ?? entry.userEmail,
+    }));
+
+    try {
+      const db = await openHistoryDb();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const store = tx.objectStore(STORE_NAME);
+        for (const item of updated) {
+          store.put(item);
+        }
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch {
+      const others = readFallback().filter((e) => e.userId !== 'guest');
+      writeFallback([...updated, ...others]);
+    }
+    return updated.length;
+  },
+
+  async importEntries(
+    targetUserId: string,
+    entries: UserHistoryEntry[],
+  ): Promise<number> {
+    if (!Array.isArray(entries) || entries.length === 0) return 0;
+    const normalized = entries
+      .filter((e) => e && typeof e.id === 'string' && typeof e.eventType === 'string')
+      .map((e) => ({
+        ...e,
+        userId: targetUserId,
+      }))
+      .slice(0, MAX_ENTRIES_PER_USER);
+
+    if (normalized.length === 0) return 0;
+
+    try {
+      const db = await openHistoryDb();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const store = tx.objectStore(STORE_NAME);
+        for (const item of normalized) {
+          store.put(item);
+        }
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch {
+      const existing = readFallback();
+      const map = new Map<string, UserHistoryEntry>(existing.map((x) => [x.id, x]));
+      for (const item of normalized) {
+        map.set(item.id, item);
+      }
+      writeFallback(Array.from(map.values()).sort((a, b) => b.timestamp - a.timestamp));
+    }
+    return normalized.length;
+  },
 };

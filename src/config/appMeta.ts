@@ -1,6 +1,6 @@
 export const APP_NAME = 'EarthKitchen';
-export const APP_VERSION = '1.3.0';
-export const APP_VERSION_CODE = 10;
+export const APP_VERSION = '1.4.0';
+export const APP_VERSION_CODE = 11;
 export const GITHUB_OWNER = 'Student-Cybrarians';
 export const GITHUB_REPO = 'earth-kitchen';
 export const GITHUB_REPO_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}`;

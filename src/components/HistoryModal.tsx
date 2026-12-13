@@ -25,6 +25,8 @@ interface HistoryModalProps {
   allUsers: { userId: string; userName: string; count: number }[];
   onOpenDishById: (dishId: string) => void;
   onClearHistory: () => void;
+  guestHistoryCount?: number;
+  onMergeGuestHistory?: () => void;
 }
 
 const EVENT_META: Record<
@@ -73,6 +75,8 @@ export function HistoryModal({
   allUsers,
   onOpenDishById,
   onClearHistory,
+  guestHistoryCount = 0,
+  onMergeGuestHistory,
 }: HistoryModalProps) {
   const [query, setQuery] = useState('');
   const [filterType, setFilterType] = useState<HistoryEventType | 'all'>('all');
@@ -151,6 +155,21 @@ export function HistoryModal({
         </div>
 
         {/* Summary Stats */}
+        {userId !== 'guest' && guestHistoryCount > 0 && onMergeGuestHistory && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/20 bg-amber-500/10 px-5 py-2.5 text-xs text-amber-200">
+            <span>
+              <strong>{guestHistoryCount}</strong> guest cooking event(s) available to merge into your account history.
+            </span>
+            <button
+              type="button"
+              onClick={onMergeGuestHistory}
+              className="rounded-lg bg-amber-400 px-3 py-1 text-[11px] font-bold text-stone-950 hover:bg-amber-300 cursor-pointer"
+            >
+              Merge Guest History
+            </button>
+          </div>
+        )}
+
         <div className="grid grid-cols-4 gap-2 border-b border-stone-800/80 bg-stone-950/50 px-5 py-3 text-center">
           <div className="rounded-xl border border-stone-800 bg-stone-900/90 py-2">
             <div className="text-base font-extrabold text-orange-400">{stats.dishesCooked}</div>
