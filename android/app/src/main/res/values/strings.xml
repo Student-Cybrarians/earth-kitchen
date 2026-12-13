@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Earth&apos;s Kitchen</string>
-    <string name="title_activity_main">Earth&apos;s Kitchen · Bhumiya Adugemane</string>
+    <string name="app_name">Earth\'s Kitchen</string>
+    <string name="title_activity_main">Earth\'s Kitchen - Bhumiya Adugemane</string>
     <string name="package_name">io.github.studentcybrarians.earthkitchen</string>
     <string name="custom_url_scheme">io.github.studentcybrarians.earthkitchen</string>
 </resources>
