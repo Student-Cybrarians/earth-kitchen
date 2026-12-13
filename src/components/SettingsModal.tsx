@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   GitBranch,
   Key,
   LogIn,
@@ -68,6 +70,7 @@ export function SettingsModal({
   const [includeGeminiScope, setIncludeGeminiScope] = useState(true);
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [showAdvancedOAuth, setShowAdvancedOAuth] = useState(false);
 
   if (!open) return null;
 
@@ -174,19 +177,6 @@ export function SettingsModal({
             </div>
           ) : (
             <div className="space-y-2.5">
-              <div>
-                <label className="block text-[11px] font-semibold text-stone-300 mb-1">
-                  Google OAuth Client ID (Web Application Client ID)
-                </label>
-                <input
-                  type="text"
-                  value={clientIdInput}
-                  onChange={(e) => setClientIdInput(e.target.value)}
-                  placeholder="1234567890-xxxx.apps.googleusercontent.com"
-                  className="w-full rounded-xl border border-stone-800 bg-stone-900 px-3 py-2 text-xs text-stone-100 placeholder:text-stone-600 focus:border-sky-500 focus:outline-none"
-                />
-              </div>
-
               <label className="flex items-center gap-2 text-[11px] text-stone-300 cursor-pointer">
                 <input
                   type="checkbox"
@@ -207,8 +197,41 @@ export function SettingsModal({
                 {signingIn ? 'Opening Google Sign-In...' : 'Sign in with Google'}
               </button>
 
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowAdvancedOAuth((v) => !v)}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-400 hover:text-stone-200 cursor-pointer"
+                >
+                  {showAdvancedOAuth ? (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  )}
+                  Advanced: Custom OAuth Client ID (Optional)
+                </button>
+                {showAdvancedOAuth && (
+                  <div className="mt-2 rounded-xl border border-stone-800 bg-stone-900/70 p-2.5 space-y-1.5">
+                    <label className="block text-[11px] font-semibold text-stone-300">
+                      Google OAuth Client ID Override
+                    </label>
+                    <input
+                      type="password"
+                      autoComplete="off"
+                      value={clientIdInput}
+                      onChange={(e) => setClientIdInput(e.target.value)}
+                      placeholder="1234567890-xxxx.apps.googleusercontent.com"
+                      className="w-full rounded-lg border border-stone-800 bg-stone-950 px-3 py-2 text-xs text-stone-100 placeholder:text-stone-600 focus:border-sky-500 focus:outline-none"
+                    />
+                    <p className="text-[10px] text-stone-500">
+                      Default app Client ID is configured securely; change only if using your own Google Cloud project.
+                    </p>
+                  </div>
+                )}
+              </div>
+
               <p className="text-[11px] leading-relaxed text-stone-400">
-                Note: Google Sign-In authenticates your Google Account & Gemini OAuth token in-browser. (Local desktop Antigravity IDE sessions stay private to your IDE; you can also skip login and use an API key directly below.)
+                Note: Google Sign-In authenticates your Google Account & Gemini OAuth token in-browser. Credentials are sealed with device-bound AES-GCM storage, or you can skip login and enter your own API key below.
               </p>
             </div>
           )}

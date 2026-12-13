@@ -4,6 +4,7 @@ import {
   ChefHat,
   Globe2,
   Heart,
+  History,
   Loader2,
   RefreshCw,
   Search,
@@ -19,6 +20,7 @@ import { DishCard } from './components/DishCard';
 import { DishDetailCookView } from './components/DishDetailCookView';
 import { FridgeScannerModal } from './components/FridgeScannerModal';
 import { GroceryDrawer } from './components/GroceryDrawer';
+import { HistoryModal } from './components/HistoryModal';
 import { MacroToggleBar } from './components/MacroToggleBar';
 import { SettingsModal } from './components/SettingsModal';
 import { TimerDock } from './components/TimerDock';
@@ -49,6 +51,12 @@ import type {
   MacroMode,
   SpiceLevel,
 } from './types/culinary';
+import {
+  getActiveUserIdentity,
+  historyDb,
+  type HistoryEventType,
+  type UserHistoryEntry,
+} from './utils/historyDb';
 import {
   dishCoverKey,
   dishStepKey,
@@ -124,8 +132,19 @@ export function App() {
   }>();
   const [fridgeOpen, setFridgeOpen] = useState(false);
   const [groceryOpen, setGroceryOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [updatesOpen, setUpdatesOpen] = useState(false);
+
+  // Per-user history state
+  const activeIdentity = useMemo(
+    () => getActiveUserIdentity(googleSession),
+    [googleSession],
+  );
+  const [historyEntries, setHistoryEntries] = useState<UserHistoryEntry[]>([]);
+  const [allHistoryUsers, setAllHistoryUsers] = useState<
+    { userId: string; userName: string; count: number }[]
+  >([]);
 
   // Auto + Manual Update State
   const [autoCheckUpdates, setAutoCheckUpdates] = useState(() => storage.getAutoCheckUpdates());
@@ -154,12 +173,62 @@ export function App() {
   const [timers, setTimers] = useState<ActiveTimer[]>([]);
 
   useEffect(() => {
+    void storage.loadApiKeySecure().then((key) => {
+      if (key) setApiKey(key);
+    });
+    void storage.loadGoogleSessionSecure().then((sess) => {
+      if (sess) setGoogleSession(sess);
+    });
     void mediaStorage.getAll().then(setMediaMap);
     void loadCuratedRealDishAndScenePhotos().then(({ dishes, scenes }) => {
       setRealDishPhotos((prev) => ({ ...dishes, ...prev }));
       setRealScenePhotos(scenes);
     });
   }, []);
+
+  const refreshHistory = useCallback(async () => {
+    const [entries, users] = await Promise.all([
+      historyDb.listByUser(activeIdentity.userId),
+      historyDb.listAllUsersSummary(),
+    ]);
+    setHistoryEntries(entries);
+    setAllHistoryUsers(users);
+  }, [activeIdentity.userId]);
+
+  useEffect(() => {
+    void refreshHistory();
+  }, [refreshHistory]);
+
+  const logUserHistory = useCallback(
+    (eventType: HistoryEventType, opts?: { dish?: Dish; detail?: string }) => {
+      void historyDb
+        .recordEvent({
+          userId: activeIdentity.userId,
+          userName: activeIdentity.userName,
+          userEmail: activeIdentity.userEmail,
+          eventType,
+          dishId: opts?.dish?.id,
+          dishName: opts?.dish?.name,
+          region: opts?.dish ? `${opts.dish.state}, ${opts.dish.country}` : undefined,
+          macroMode,
+          spiceLevel,
+          detail: opts?.detail,
+        })
+        .then(() => refreshHistory());
+    },
+    [activeIdentity, macroMode, spiceLevel, refreshHistory],
+  );
+
+  const openDish = useCallback(
+    (dish: Dish) => {
+      setSelectedDish(dish);
+      logUserHistory('dish_opened', {
+        dish,
+        detail: `Opened ${dish.name} (${macroMode.toUpperCase()} · ${spiceLevel})`,
+      });
+    },
+    [logUserHistory, macroMode, spiceLevel],
+  );
 
   useEffect(() => {
     if (!selectedDish) return;
@@ -205,7 +274,39 @@ export function App() {
 
   const handleInstallApkUpdate = useCallback(async (overrideResult?: UpdateCheckResult) => {
     const target = overrideResult ?? releaseCheckRef.current;
-    if (!target?.apkDownloadUrl) return;
+    if (!target) return;
+
+    // Silent OTA self-update first on native Android when a verified OTA manifest is newer
+    if (nativeAndroid && target.otaAvailable && target.otaManifest) {
+      setInstallProgress(15);
+      setInstallStatus(`Streaming silent self-update v${target.otaManifest.version}...`);
+      setNeedsUnknownPerm(false);
+      try {
+        const otaRes = await AppUpdater.applyOtaBundle({
+          version: target.otaManifest.version,
+          baseUrl: target.otaManifest.baseUrl,
+          files: target.otaManifest.files,
+        });
+        if (otaRes.applied) {
+          logUserHistory('app_updated', {
+            detail: `Applied silent OTA bundle v${target.otaManifest.version}`,
+          });
+          setInstallProgress(100);
+          setInstallStatus(
+            otaRes.message || `Silently self-updated to v${target.otaManifest.version}`,
+          );
+          return;
+        }
+      } catch (err) {
+        setInstallStatus(
+          err instanceof Error
+            ? `OTA fallback (${err.message}); checking native APK...`
+            : 'OTA fallback; checking native APK...',
+        );
+      }
+    }
+
+    if (!target.apkDownloadUrl) return;
 
     if (!nativeAndroid) {
       window.open(target.apkDownloadUrl, '_blank', 'noopener,noreferrer');
@@ -230,7 +331,7 @@ export function App() {
       setInstallProgress(null);
       setInstallStatus(err instanceof Error ? err.message : 'APK update failed');
     }
-  }, [nativeAndroid]);
+  }, [logUserHistory, nativeAndroid]);
 
   const handleCheckUpdates = useCallback(async (isAutoTrigger = false) => {
     if (checkingUpdatesRef.current) return;
@@ -249,8 +350,8 @@ export function App() {
         isAutoTrigger &&
         autoInstallUpdates &&
         nativeAndroid &&
-        ghResult.status === 'update-available' &&
-        ghResult.apkDownloadUrl
+        ((ghResult.otaAvailable && ghResult.otaManifest) ||
+          (ghResult.status === 'update-available' && ghResult.apkDownloadUrl))
       ) {
         await handleInstallApkUpdate(ghResult);
       }
@@ -457,7 +558,11 @@ export function App() {
       });
       const updated = storage.saveDish(dish);
       setSavedDishes(updated);
-      setSelectedDish(dish);
+      logUserHistory('fridge_scan', {
+        dish,
+        detail: `Scanned & generated ${dishName} (${region})`,
+      });
+      openDish(dish);
     } catch {
       setAiPrefill({ query: dishName });
       setAiModalOpen(true);
@@ -534,9 +639,24 @@ export function App() {
 
             <button
               type="button"
+              onClick={() => setHistoryOpen(true)}
+              className="relative inline-flex items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-900 px-3 py-2 text-xs font-semibold text-stone-200 hover:bg-stone-800 cursor-pointer"
+              title={`Cooking history for ${activeIdentity.userName}`}
+            >
+              <History className="h-3.5 w-3.5 text-amber-400" />
+              <span className="hidden sm:inline">History</span>
+              {historyEntries.length > 0 && (
+                <span className="rounded-full bg-stone-800 px-1.5 py-0.2 text-[10px] font-bold text-amber-300">
+                  {historyEntries.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setUpdatesOpen(true)}
               className={`relative inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer ${
-                pwaNeedRefresh || releaseCheck?.status === 'update-available'
+                pwaNeedRefresh || releaseCheck?.status === 'update-available' || releaseCheck?.otaAvailable
                   ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
                   : 'border-stone-800 bg-stone-900 text-stone-300 hover:bg-stone-800'
               }`}
@@ -544,7 +664,7 @@ export function App() {
             >
               <RefreshCw className={`h-3.5 w-3.5 ${checkingUpdates ? 'animate-spin text-orange-400' : ''}`} />
               <span className="hidden lg:inline">
-                {pwaNeedRefresh || releaseCheck?.status === 'update-available'
+                {pwaNeedRefresh || releaseCheck?.status === 'update-available' || releaseCheck?.otaAvailable
                   ? 'Update Ready'
                   : `v${APP_VERSION}`}
               </span>
@@ -614,6 +734,9 @@ export function App() {
             textModel={textModel}
             liveModel={liveModel}
             onOpenSettings={() => setSettingsOpen(true)}
+            onHistoryEvent={(eventType, detail) =>
+              logUserHistory(eventType, { dish: selectedDish, detail })
+            }
           />
         ) : (
           <div className="space-y-6">
@@ -748,7 +871,7 @@ export function App() {
                     macroMode={macroMode}
                     isFavorite={favorites.includes(dish.id)}
                     onToggleFavorite={handleToggleFavorite}
-                    onSelect={(d) => setSelectedDish(d)}
+                    onSelect={openDish}
                     onUploadDishMedia={handleUploadDishMedia}
                   />
                 ))}
@@ -781,7 +904,11 @@ export function App() {
         onOpenSettings={() => setSettingsOpen(true)}
         onDishGenerated={(dish) => {
           setSavedDishes(storage.saveDish(dish));
-          setSelectedDish(dish);
+          logUserHistory('ai_dish_generated', {
+            dish,
+            detail: `AI Crafted ${dish.name} (${dish.state}, ${dish.country})`,
+          });
+          openDish(dish);
         }}
       />
 
@@ -802,6 +929,23 @@ export function App() {
         onToggleItem={handleToggleGrocery}
         onRemoveItem={handleRemoveGrocery}
         onClearAll={handleClearGrocery}
+      />
+
+      <HistoryModal
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        userName={activeIdentity.userName}
+        userEmail={activeIdentity.userEmail}
+        userId={activeIdentity.userId}
+        entries={historyEntries}
+        allUsers={allHistoryUsers}
+        onOpenDishById={(dishId) => {
+          const found = allLocalDishes.find((d) => d.id === dishId);
+          if (found) openDish(found);
+        }}
+        onClearHistory={() => {
+          void historyDb.clearForUser(activeIdentity.userId).then(() => refreshHistory());
+        }}
       />
 
       <SettingsModal

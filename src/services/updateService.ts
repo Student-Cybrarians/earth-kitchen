@@ -1,8 +1,10 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import {
   APP_VERSION,
+  APP_VERSION_CODE,
   GITHUB_LATEST_RELEASE_API,
   GITHUB_REPO_URL,
+  OTA_MANIFEST_URL,
 } from '../config/appMeta';
 import { isNewerVersion } from '../utils/semver';
 
@@ -22,6 +24,19 @@ export interface GitHubReleasePayload {
   assets: GitHubReleaseAsset[];
 }
 
+export interface OtaFileEntry {
+  path: string;
+  sha256: string;
+}
+
+export interface OtaManifestPayload {
+  version: string;
+  minNativeVersionCode: number;
+  builtAt: string;
+  baseUrl: string;
+  files: OtaFileEntry[];
+}
+
 export interface UpdateCheckResult {
   status: 'up-to-date' | 'update-available' | 'no-releases-yet' | 'error';
   currentVersion: string;
@@ -33,11 +48,14 @@ export interface UpdateCheckResult {
   apkFileName?: string;
   apkSizeBytes?: number;
   sha256Expected?: string;
+  otaManifest?: OtaManifestPayload;
+  otaAvailable?: boolean;
   errorMessage?: string;
 }
 
 export interface NativeInstallResult {
   started?: boolean;
+  applied?: boolean;
   needsPermission?: boolean;
   message?: string;
 }
@@ -45,6 +63,12 @@ export interface NativeInstallResult {
 interface AppUpdaterPlugin {
   canInstallPackages(): Promise<{ allowed: boolean }>;
   openInstallPermissionSettings(): Promise<void>;
+  getActiveOtaVersion(): Promise<{ version: string | null }>;
+  applyOtaBundle(options: {
+    version: string;
+    baseUrl: string;
+    files: OtaFileEntry[];
+  }): Promise<NativeInstallResult>;
   downloadAndInstallApk(options: {
     url: string;
     fileName: string;
@@ -97,7 +121,43 @@ export async function parseSha256ForAsset(
   return undefined;
 }
 
+export async function checkOtaManifest(
+  currentEffectiveVersion: string,
+): Promise<OtaManifestPayload | null> {
+  try {
+    const res = await fetch(`${OTA_MANIFEST_URL}?t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) return null;
+    const manifest = (await res.json()) as OtaManifestPayload;
+    if (
+      manifest.version &&
+      Array.isArray(manifest.files) &&
+      manifest.files.length > 0 &&
+      manifest.minNativeVersionCode <= APP_VERSION_CODE &&
+      isNewerVersion(manifest.version, currentEffectiveVersion)
+    ) {
+      return manifest;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export async function checkGitHubReleaseUpdate(): Promise<UpdateCheckResult> {
+  let activeVersion = APP_VERSION;
+  if (isNativeAndroid()) {
+    try {
+      const otaState = await AppUpdater.getActiveOtaVersion();
+      if (otaState.version && isNewerVersion(otaState.version, activeVersion)) {
+        activeVersion = otaState.version;
+      }
+    } catch {
+      // Ignore if running older native shell
+    }
+  }
+
+  const otaManifest = await checkOtaManifest(activeVersion);
+
   try {
     const res = await fetch(GITHUB_LATEST_RELEASE_API, {
       headers: { Accept: 'application/vnd.github+json' },
@@ -106,12 +166,15 @@ export async function checkGitHubReleaseUpdate(): Promise<UpdateCheckResult> {
 
     if (res.status === 404) {
       return {
-        status: 'no-releases-yet',
-        currentVersion: APP_VERSION,
-        latestVersion: APP_VERSION,
+        status: otaManifest ? 'update-available' : 'no-releases-yet',
+        currentVersion: activeVersion,
+        latestVersion: otaManifest?.version ?? activeVersion,
         releaseUrl: `${GITHUB_REPO_URL}/releases`,
-        releaseNotes:
-          'No tagged GitHub Release has been published yet. Tag a release (e.g., v1.0.1) in Student-Cybrarians/earth-kitchen to publish auto-updates.',
+        releaseNotes: otaManifest
+          ? `Silent OTA web bundle v${otaManifest.version} is ready (no APK reinstall needed).`
+          : 'No tagged GitHub Release has been published yet.',
+        otaManifest: otaManifest ?? undefined,
+        otaAvailable: Boolean(otaManifest),
       };
     }
 
@@ -131,12 +194,13 @@ export async function checkGitHubReleaseUpdate(): Promise<UpdateCheckResult> {
         ? await parseSha256ForAsset(data.assets ?? [], apkAsset.name)
         : undefined);
 
-    const hasUpdate = isNewerVersion(latestVersion, APP_VERSION);
+    const hasNewRelease = isNewerVersion(latestVersion, activeVersion);
+    const hasUpdate = Boolean(otaManifest) || hasNewRelease;
 
     return {
       status: hasUpdate ? 'update-available' : 'up-to-date',
-      currentVersion: APP_VERSION,
-      latestVersion,
+      currentVersion: activeVersion,
+      latestVersion: otaManifest?.version ?? latestVersion,
       releaseUrl: data.html_url || `${GITHUB_REPO_URL}/releases`,
       releaseNotes: data.body?.trim() || data.name || 'Latest EarthKitchen release',
       publishedAt: data.published_at,
@@ -144,12 +208,25 @@ export async function checkGitHubReleaseUpdate(): Promise<UpdateCheckResult> {
       apkFileName: apkAsset?.name,
       apkSizeBytes: apkAsset?.size,
       sha256Expected,
+      otaManifest: otaManifest ?? undefined,
+      otaAvailable: Boolean(otaManifest),
     };
   } catch (err) {
+    if (otaManifest) {
+      return {
+        status: 'update-available',
+        currentVersion: activeVersion,
+        latestVersion: otaManifest.version,
+        releaseUrl: `${GITHUB_REPO_URL}/releases`,
+        releaseNotes: `Silent OTA bundle v${otaManifest.version} ready to apply without reinstalling APK.`,
+        otaManifest,
+        otaAvailable: true,
+      };
+    }
     return {
       status: 'error',
-      currentVersion: APP_VERSION,
-      latestVersion: APP_VERSION,
+      currentVersion: activeVersion,
+      latestVersion: activeVersion,
       releaseUrl: `${GITHUB_REPO_URL}/releases`,
       releaseNotes: '',
       errorMessage: err instanceof Error ? err.message : 'Unable to reach update server',

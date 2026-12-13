@@ -1,10 +1,11 @@
 export const APP_NAME = 'EarthKitchen';
-export const APP_VERSION = '1.0.6';
-export const APP_VERSION_CODE = 7;
+export const APP_VERSION = '1.1.0';
+export const APP_VERSION_CODE = 8;
 export const GITHUB_OWNER = 'Student-Cybrarians';
 export const GITHUB_REPO = 'earth-kitchen';
 export const GITHUB_REPO_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}`;
 export const GITHUB_LATEST_RELEASE_API = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
+export const OTA_MANIFEST_URL = 'https://student-cybrarians.github.io/earth-kitchen/ota-manifest.json';
 export const UPDATE_CHECK_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes
 
 export const APP_LICENSE_NAME = 'MIT License';

@@ -2,6 +2,7 @@ import { Check, Copy, Printer, Share2, ShoppingCart, Trash2, X } from 'lucide-re
 import { useState } from 'react';
 import type { GroceryItem } from '../types/culinary';
 import { buildWhatsAppGroceryUrl, formatGroceryPlainText } from '../utils/recipeEngine';
+import { sanitizeExternalUrl } from '../utils/security';
 
 interface GroceryDrawerProps {
   open: boolean;
@@ -106,7 +107,7 @@ export function GroceryDrawer({
           <div className="border-t border-stone-800 bg-stone-950/70 p-4 space-y-2.5">
             <div className="grid grid-cols-3 gap-2">
               <a
-                href={buildWhatsAppGroceryUrl(items)}
+                href={sanitizeExternalUrl(buildWhatsAppGroceryUrl(items)) ?? '#'}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-500"

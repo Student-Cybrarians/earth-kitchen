@@ -57,6 +57,7 @@ interface DishDetailCookViewProps {
   textModel: string;
   liveModel: string;
   onOpenSettings: () => void;
+  onHistoryEvent?: (eventType: 'step_completed' | 'chef_question', detail?: string) => void;
 }
 
 export function DishDetailCookView({
@@ -81,6 +82,7 @@ export function DishDetailCookView({
   textModel,
   liveModel,
   onOpenSettings,
+  onHistoryEvent,
 }: DishDetailCookViewProps) {
   const [servings, setServings] = useState(dish.baseServings);
   const [checkedIngIds, setCheckedIngIds] = useState<string[]>([]);
@@ -708,11 +710,18 @@ export function DishDetailCookView({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
+                            const isAdding = !completedSteps.includes(st.stepNumber);
                             setCompletedSteps((prev) =>
-                              prev.includes(st.stepNumber)
-                                ? prev.filter((n) => n !== st.stepNumber)
-                                : [...prev, st.stepNumber],
+                              isAdding
+                                ? [...prev, st.stepNumber]
+                                : prev.filter((n) => n !== st.stepNumber),
                             );
+                            if (isAdding) {
+                              onHistoryEvent?.(
+                                'step_completed',
+                                `Completed Step ${st.stepNumber}: ${st.title}`,
+                              );
+                            }
                           }}
                           className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold cursor-pointer ${
                             isDone
@@ -834,9 +843,13 @@ export function DishDetailCookView({
                 type="button"
                 disabled={currentStepIdx >= dish.steps.length - 1}
                 onClick={() => {
-                  const currNum = dish.steps[currentStepIdx]?.stepNumber;
-                  if (currNum && !completedSteps.includes(currNum)) {
-                    setCompletedSteps((p) => [...p, currNum]);
+                  const currStep = dish.steps[currentStepIdx];
+                  if (currStep && !completedSteps.includes(currStep.stepNumber)) {
+                    setCompletedSteps((p) => [...p, currStep.stepNumber]);
+                    onHistoryEvent?.(
+                      'step_completed',
+                      `Completed Step ${currStep.stepNumber}: ${currStep.title}`,
+                    );
                   }
                   setCurrentStepIdx((i) => Math.min(dish.steps.length - 1, i + 1));
                 }}
@@ -879,6 +892,7 @@ export function DishDetailCookView({
               textModel={textModel}
               liveModel={liveModel}
               onOpenSettings={onOpenSettings}
+              onChefQuestion={(q) => onHistoryEvent?.('chef_question', q)}
             />
           </div>
         </div>

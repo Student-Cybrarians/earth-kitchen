@@ -13,6 +13,7 @@ import type {
 } from '../types/culinary';
 import { extractInlineImageMimeAndData } from '../utils/mediaUpload';
 import { adaptDish } from '../utils/recipeEngine';
+import { checkClientRateLimit, sanitizeUserText } from '../utils/security';
 
 type GeminiPart = { text: string } | { inlineData: { mimeType: string; data: string } };
 
@@ -29,6 +30,10 @@ async function runGenerateContent(params: {
     throw new Error(
       'Please sign in with Google or add your optional Gemini API key in Account & AI Settings.',
     );
+  }
+
+  if (!checkClientRateLimit('gemini_calls', 25, 60_000)) {
+    throw new Error('Rate limit guard: too many AI requests in 1 minute. Please pause briefly.');
   }
 
   if (credential.mode === 'api-key' && credential.apiKey) {
@@ -276,10 +281,11 @@ export async function askDishChef(params: {
 
   const recentTranscript = params.history
     .slice(-8)
-    .map((m) => `${m.role === 'user' ? 'Cook' : 'Chef'}: ${m.text}`)
+    .map((m) => `${m.role === 'user' ? 'Cook' : 'Chef'}: ${sanitizeUserText(m.text, 600)}`)
     .join('\n');
 
-  const promptText = `${systemContext}\n\nRecent conversation:\n${recentTranscript || '(none)'}\n\nCook asks: ${params.question}`;
+  const safeQuestion = sanitizeUserText(params.question, 1200);
+  const promptText = `${systemContext}\n\nRecent conversation:\n${recentTranscript || '(none)'}\n\nCook asks: ${safeQuestion}`;
   const parts: GeminiPart[] = [{ text: promptText }];
 
   if (params.imageBase64) {

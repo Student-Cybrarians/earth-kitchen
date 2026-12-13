@@ -39,6 +39,7 @@ interface ChefLiveStudioProps {
   textModel: string;
   liveModel: string;
   onOpenSettings: () => void;
+  onChefQuestion?: (question: string) => void;
 }
 
 const QUICK_DOUBTS = [
@@ -58,6 +59,7 @@ export function ChefLiveStudio({
   textModel,
   liveModel,
   onOpenSettings,
+  onChefQuestion,
 }: ChefLiveStudioProps) {
   const [tab, setTab] = useState<'chat' | 'live'>('chat');
   const [messages, setMessages] = useState<ChatMessage[]>(() => [
@@ -262,6 +264,7 @@ export function ChefLiveStudio({
         ...prev,
         { id: `a-${Date.now()}`, role: 'assistant', text: reply, timestamp: Date.now() },
       ]);
+      onChefQuestion?.(effectiveQuestion);
       speakText(reply);
     } catch (err) {
       setMessages((prev) => [

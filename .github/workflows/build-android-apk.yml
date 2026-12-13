@@ -72,20 +72,20 @@ jobs:
           EARTHKITCHEN_KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
           EARTHKITCHEN_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           EARTHKITCHEN_KEY_PASS: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew assembleRelease --no-daemon
+        run: ./gradlew assembleDirectRelease --no-daemon
 
       - name: Build Debug APK (fallback when keystore secret not set)
         if: steps.keystore.outputs.has_keystore != 'true'
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
+        run: ./gradlew assembleDirectDebug --no-daemon
 
       - name: Package APK & SHA-256 Checksum
         run: |
           mkdir -p release-apk
           if [ "${{ steps.keystore.outputs.has_keystore }}" = "true" ]; then
-            cp android/app/build/outputs/apk/release/app-release.apk release-apk/EarthKitchen-release.apk
+            cp android/app/build/outputs/apk/direct/release/app-direct-release.apk release-apk/EarthKitchen-release.apk
           else
-            cp android/app/build/outputs/apk/debug/app-debug.apk release-apk/EarthKitchen-debug.apk
+            cp android/app/build/outputs/apk/direct/debug/app-direct-debug.apk release-apk/EarthKitchen-debug.apk
           fi
           cd release-apk
           sha256sum *.apk > SHA256SUMS.txt

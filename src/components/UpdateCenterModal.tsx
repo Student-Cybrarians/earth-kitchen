@@ -8,6 +8,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   X,
 } from 'lucide-react';
 import {
@@ -19,6 +20,7 @@ import {
   GITHUB_REPO,
 } from '../config/appMeta';
 import type { UpdateCheckResult } from '../services/updateService';
+import { sanitizeExternalUrl } from '../utils/security';
 
 interface UpdateCenterModalProps {
   open: boolean;
@@ -65,7 +67,10 @@ export function UpdateCenterModal({
 
   if (!open) return null;
 
+  const hasOtaUpdate = Boolean(releaseCheck?.otaAvailable && releaseCheck?.otaManifest);
   const hasApkUpdate = releaseCheck?.status === 'update-available';
+  const hasAnyAppUpdate = hasOtaUpdate || hasApkUpdate;
+  const safeReleaseUrl = sanitizeExternalUrl(releaseCheck?.releaseUrl ?? '') ?? '#';
   const lastCheckedText = lastCheckedAt
     ? new Date(lastCheckedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     : 'Not checked yet';
@@ -146,7 +151,7 @@ export function UpdateCenterModal({
                     Auto-Install Ready Updates
                   </div>
                   <div className="text-[11px] text-stone-400">
-                    Automatically applies PWA updates & triggers verified APK installer when ready
+                    Automatically applies silent OTA web bundles without APK reinstalls (falls back to verified APK only when native plugins change)
                   </div>
                 </div>
                 <input
@@ -202,18 +207,32 @@ export function UpdateCenterModal({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-bold text-stone-100">
                     <Smartphone className="h-4 w-4 text-orange-400" />
-                    {hasApkUpdate
-                      ? `Update Available: v${releaseCheck.latestVersion}`
-                      : releaseCheck.status === 'up-to-date'
-                        ? `Up to Date (v${releaseCheck.currentVersion})`
-                        : releaseCheck.status === 'no-releases-yet'
-                          ? 'Ready for First GitHub Release'
-                          : 'Release Check Info'}
+                    {hasOtaUpdate
+                      ? `Silent Self-Update Ready: v${releaseCheck.otaManifest?.version}`
+                      : hasApkUpdate
+                        ? `Native APK Update Available: v${releaseCheck.latestVersion}`
+                        : releaseCheck.status === 'up-to-date'
+                          ? `Up to Date (v${releaseCheck.currentVersion})`
+                          : releaseCheck.status === 'no-releases-yet'
+                            ? 'Ready for First GitHub Release'
+                            : 'Release Check Info'}
                   </div>
-                  {releaseCheck.status === 'up-to-date' && (
+                  {releaseCheck.status === 'up-to-date' && !hasOtaUpdate && (
                     <CheckCircle2 className="h-4 w-4 text-emerald-400" />
                   )}
+                  {hasOtaUpdate && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                      <Sparkles className="h-3 w-3" />
+                      No Reinstall Needed
+                    </span>
+                  )}
                 </div>
+
+                {hasOtaUpdate && releaseCheck.otaManifest && (
+                  <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-200">
+                    Silent OTA Bundle Ready ({releaseCheck.otaManifest.files.length} SHA-256 verified files). Updates in-app immediately without Android reinstall prompts.
+                  </div>
+                )}
 
                 {releaseCheck.releaseNotes && (
                   <p className="text-xs text-stone-400 whitespace-pre-wrap">
@@ -262,19 +281,23 @@ export function UpdateCenterModal({
                 )}
 
                 <div className="flex flex-wrap gap-2 pt-1">
-                  {hasApkUpdate && releaseCheck.apkDownloadUrl && (
+                  {hasAnyAppUpdate && (hasOtaUpdate || releaseCheck.apkDownloadUrl) && (
                     <button
                       type="button"
                       onClick={onInstallApkUpdate}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 px-3.5 py-2 text-xs font-bold text-stone-950 hover:brightness-110 cursor-pointer"
                     >
                       <Download className="h-3.5 w-3.5" />
-                      {isNativeAndroid ? 'Download & Install Update' : 'Download Signed APK'}
+                      {hasOtaUpdate
+                        ? 'Apply Silent Self-Update'
+                        : isNativeAndroid
+                          ? 'Download & Install Native Update'
+                          : 'Download Signed APK'}
                     </button>
                   )}
 
                   <a
-                    href={releaseCheck.releaseUrl}
+                    href={safeReleaseUrl}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-1.5 rounded-xl border border-stone-700 px-3 py-2 text-xs font-semibold text-stone-200 hover:bg-stone-800"
@@ -289,10 +312,10 @@ export function UpdateCenterModal({
             {/* Clean Install & Security Assurance */}
             <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3 text-[11px] text-stone-300 space-y-1">
               <div className="font-bold text-emerald-300">
-                Clean Signed Build & Integrity Verification
+                Silent OTA Self-Update + Signed Release Integrity
               </div>
               <p className="text-stone-400">
-                Release APKs are built with R8 code minification, HTTPS-only network policy (`usesCleartextTraffic=false`), persistent keystore signing, and SHA-256 verification before launching Android’s official PackageInstaller.
+                Normal app updates stream over HTTPS with per-file SHA-256 verification and strict origin pinning—no APK reinstall needed. Native Android binaries (`direct` APK & `playstore` AAB) are R8-minified, TLS-enforced, and SHA-256 verified.
               </p>
             </div>
           </div>

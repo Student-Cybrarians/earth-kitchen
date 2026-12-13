@@ -1,10 +1,13 @@
 import type { AuthPreference, GoogleAuthSession } from '../types/auth';
 import type { Dish, GroceryItem, MacroMode, SpiceLevel } from '../types/culinary';
+import { sealSecret, unsealSecret } from './secureStorage';
 
 const KEYS = {
   apiKey: 'ek_gemini_api_key',
+  sealedApiKey: 'ek_sealed_gemini_api_key',
   googleClientId: 'ek_google_oauth_client_id',
   googleSession: 'ek_google_auth_session',
+  sealedGoogleSession: 'ek_sealed_google_session',
   authPref: 'ek_auth_preference',
   textModel: 'ek_gemini_text_model',
   liveModel: 'ek_gemini_live_model',
@@ -39,7 +42,35 @@ function safeWrite(key: string, value: unknown): void {
 
 export const storage = {
   getApiKey: (): string => localStorage.getItem(KEYS.apiKey) ?? '',
-  setApiKey: (key: string) => localStorage.setItem(KEYS.apiKey, key.trim()),
+  setApiKey: (key: string) => {
+    const clean = key.trim();
+    if (!clean) {
+      localStorage.removeItem(KEYS.apiKey);
+      localStorage.removeItem(KEYS.sealedApiKey);
+      return;
+    }
+    // Store encrypted with device AES-GCM key and remove plaintext fallback if sealing succeeds
+    void sealSecret(clean).then((sealed) => {
+      if (sealed) {
+        localStorage.setItem(KEYS.sealedApiKey, sealed);
+        localStorage.removeItem(KEYS.apiKey);
+      } else {
+        localStorage.setItem(KEYS.apiKey, clean);
+      }
+    });
+  },
+  loadApiKeySecure: async (): Promise<string> => {
+    const sealed = localStorage.getItem(KEYS.sealedApiKey);
+    if (sealed) {
+      const plain = await unsealSecret(sealed);
+      if (plain) return plain;
+    }
+    const legacy = localStorage.getItem(KEYS.apiKey) ?? '';
+    if (legacy) {
+      storage.setApiKey(legacy);
+    }
+    return legacy;
+  },
 
   getGoogleClientId: (): string => localStorage.getItem(KEYS.googleClientId) ?? '',
   setGoogleClientId: (id: string) => localStorage.setItem(KEYS.googleClientId, id.trim()),
@@ -52,9 +83,36 @@ export const storage = {
   setGoogleSession: (sess: GoogleAuthSession | null) => {
     if (!sess) {
       localStorage.removeItem(KEYS.googleSession);
-    } else {
-      safeWrite(KEYS.googleSession, sess);
+      localStorage.removeItem(KEYS.sealedGoogleSession);
+      return;
     }
+    void sealSecret(JSON.stringify(sess)).then((sealed) => {
+      if (sealed) {
+        localStorage.setItem(KEYS.sealedGoogleSession, sealed);
+        localStorage.removeItem(KEYS.googleSession);
+      } else {
+        safeWrite(KEYS.googleSession, sess);
+      }
+    });
+  },
+  loadGoogleSessionSecure: async (): Promise<GoogleAuthSession | null> => {
+    const sealed = localStorage.getItem(KEYS.sealedGoogleSession);
+    if (sealed) {
+      const raw = await unsealSecret(sealed);
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw) as GoogleAuthSession;
+          if (parsed.accessToken && parsed.expiresAt > Date.now()) return parsed;
+        } catch {
+          // Ignore corrupt vault entry
+        }
+      }
+    }
+    const legacy = storage.getGoogleSession();
+    if (legacy) {
+      storage.setGoogleSession(legacy);
+    }
+    return legacy;
   },
 
   getAuthPreference: (): AuthPreference =>
