@@ -146,7 +146,7 @@ export type HomeLayoutMode = 'bento' | 'editorial' | 'grid' | 'masonry' | 'compa
 
 export type StudioPalette = 'saffron' | 'emerald' | 'crimson' | 'ivory';
 
-export type AppSection = 'atlas' | 'pantry';
+export type AppSection = 'atlas' | 'pantry' | 'planner';
 
 export type AppLanguageCode =
   | 'en'

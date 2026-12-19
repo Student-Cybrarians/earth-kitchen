@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CalendarDays,
   Camera,
   ChefHat,
   Globe2,
@@ -17,6 +18,7 @@ import {
   Utensils,
 } from 'lucide-react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
+import { AdBannerSlot } from './components/AdBannerSlot';
 import { AiDishGeneratorModal } from './components/AiDishGeneratorModal';
 import { AtlasExplorer } from './components/AtlasExplorer';
 import { BentoHomeShowcase } from './components/BentoHomeShowcase';
@@ -29,6 +31,7 @@ import { HistoryModal } from './components/HistoryModal';
 import { HomeLayoutSwitcher } from './components/HomeLayoutSwitcher';
 import { LanguageControls } from './components/LanguageControls';
 import { MacroToggleBar } from './components/MacroToggleBar';
+import { MealPlannerView } from './components/MealPlannerView';
 import { PantryExplorerView } from './components/PantryExplorerView';
 import { SettingsModal } from './components/SettingsModal';
 import { TimerDock } from './components/TimerDock';
@@ -64,6 +67,7 @@ import type {
   SpiceLevel,
   StudioPalette,
 } from './types/culinary';
+import { adConfig, type AdSettings } from './utils/adConfig';
 import { getUiStrings, resolveEffectiveLanguages } from './utils/i18n';
 import {
   getActiveUserIdentity,
@@ -71,6 +75,19 @@ import {
   type HistoryEventType,
   type UserHistoryEntry,
 } from './utils/historyDb';
+import {
+  appendNutritionLog,
+  getTodayDateKey,
+  readNutritionLogs,
+  readNutritionTargets,
+  readWeekPlan,
+  removeNutritionLog,
+  saveNutritionTargets,
+  saveWeekPlan,
+  type NutritionLogEntry,
+  type WeeklyMealPlan,
+} from './utils/mealPlanner';
+import { adaptDish } from './utils/recipeEngine';
 import { profileStore, type UserProfile } from './utils/profileStore';
 import {
   dishCoverKey,
@@ -188,6 +205,16 @@ export function App() {
   const [allHistoryUsers, setAllHistoryUsers] = useState<
     { userId: string; userName: string; count: number }[]
   >([]);
+  const [adSettings, setAdSettings] = useState<AdSettings>(() => adConfig.get());
+  const [mealPlan, setMealPlan] = useState<WeeklyMealPlan>(() =>
+    readWeekPlan(getActiveUserIdentity(storage.getGoogleSession()).userId),
+  );
+  const [dailyTargets, setDailyTargets] = useState(() =>
+    readNutritionTargets(getActiveUserIdentity(storage.getGoogleSession()).userId),
+  );
+  const [nutritionLogs, setNutritionLogs] = useState<NutritionLogEntry[]>(() =>
+    readNutritionLogs(getActiveUserIdentity(storage.getGoogleSession()).userId),
+  );
 
   // Auto + Manual Update State
   const [autoCheckUpdates, setAutoCheckUpdates] = useState(() => storage.getAutoCheckUpdates());
@@ -270,6 +297,9 @@ export function App() {
 
   useEffect(() => {
     setActiveProfile(profileStore.getProfile(activeIdentity.userId));
+    setMealPlan(readWeekPlan(activeIdentity.userId));
+    setDailyTargets(readNutritionTargets(activeIdentity.userId));
+    setNutritionLogs(readNutritionLogs(activeIdentity.userId));
     void refreshHistory();
   }, [activeIdentity.userId, refreshHistory]);
 
@@ -806,17 +836,32 @@ export function App() {
               >
                 <Utensils className="h-3.5 w-3.5" />
                 {ui.pantryTab}
-                {totalPantryCount > 0 && (
-                  <span
-                    className={`rounded-full px-1.5 py-0.2 text-[10px] font-extrabold ${
-                      activeSection === 'pantry' && !selectedDish
-                        ? 'bg-stone-950 text-emerald-300'
-                        : 'bg-emerald-500/20 text-emerald-300'
-                    }`}
-                  >
-                    {totalPantryCount}
-                  </span>
-                )}
+                  {totalPantryCount > 0 && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.2 text-[10px] font-extrabold ${
+                        activeSection === 'pantry' && !selectedDish
+                          ? 'bg-stone-950 text-emerald-300'
+                          : 'bg-emerald-500/20 text-emerald-300'
+                      }`}
+                    >
+                      {totalPantryCount}
+                    </span>
+                  )}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedDish(null);
+                  setActiveSection('planner');
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                  activeSection === 'planner' && !selectedDish
+                    ? 'bg-amber-400 text-stone-950 shadow-sm'
+                    : 'text-stone-300 hover:text-white'
+                }`}
+              >
+                <CalendarDays className="h-3.5 w-3.5" />
+                Meal Planner
               </button>
             </nav>
           </div>
@@ -996,6 +1041,53 @@ export function App() {
             onHistoryEvent={(eventType, detail) =>
               logUserHistory(eventType, { dish: selectedDish, detail })
             }
+            onLogNutrition={(dishLogged, macros, servingsLogged) => {
+              const updated = appendNutritionLog(activeIdentity.userId, {
+                dateKey: getTodayDateKey(),
+                dishId: dishLogged.id,
+                dishName: dishLogged.name,
+                servings: servingsLogged,
+                macroMode,
+                macros,
+              });
+              setNutritionLogs(updated);
+            }}
+          />
+        ) : activeSection === 'planner' ? (
+          <MealPlannerView
+            dishes={allLocalDishes}
+            plan={mealPlan}
+            onChangePlan={(next) => {
+              setMealPlan(next);
+              saveWeekPlan(activeIdentity.userId, next);
+            }}
+            dailyTargets={dailyTargets}
+            onChangeTargets={(next) => {
+              setDailyTargets(next);
+              saveNutritionTargets(activeIdentity.userId, next);
+            }}
+            nutritionLogs={nutritionLogs}
+            onLogDishToday={(dishToLog) => {
+              const adapted = adaptDish(dishToLog, macroMode, dishToLog.baseServings, spiceLevel);
+              const updated = appendNutritionLog(activeIdentity.userId, {
+                dateKey: getTodayDateKey(),
+                dishId: dishToLog.id,
+                dishName: dishToLog.name,
+                servings: dishToLog.baseServings,
+                macroMode,
+                macros: adapted.macrosPerServing,
+              });
+              setNutritionLogs(updated);
+            }}
+            onRemoveLog={(id) => {
+              setNutritionLogs(removeNutritionLog(activeIdentity.userId, id));
+            }}
+            macroMode={macroMode}
+            onChangeMacro={handleChangeMacro}
+            spiceLevel={spiceLevel}
+            onChangeSpice={handleChangeSpice}
+            onSelectDish={openDish}
+            onAddToGrocery={handleAddToGrocery}
           />
         ) : activeSection === 'pantry' ? (
           <PantryExplorerView
@@ -1295,6 +1387,18 @@ export function App() {
             )}
           </div>
         )}
+
+        {!selectedDish && (
+          <div className="mt-6">
+            <AdBannerSlot
+              adSettings={adSettings}
+              slotIndex={activeSection === 'pantry' ? 0 : activeSection === 'planner' ? 2 : 1}
+              onDisableAds={() => setAdSettings(adConfig.set({ ...adSettings, adsEnabled: false }))}
+              onOpenPantry={() => setActiveSection('pantry')}
+              onOpenSettings={() => setSettingsOpen(true)}
+            />
+          </div>
+        )}
       </main>
 
       {/* Editorial Studio Footer (Direct access to Profile, About, Feedback & License) */}
@@ -1380,6 +1484,21 @@ export function App() {
         >
           <Utensils className="h-4 w-4" />
           Pantry{totalPantryCount > 0 ? ` (${totalPantryCount})` : ''}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setSelectedDish(null);
+            setActiveSection('planner');
+          }}
+          className={`flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1.5 text-[10px] font-bold cursor-pointer ${
+            activeSection === 'planner' && !selectedDish
+              ? 'bg-amber-400 text-stone-950'
+              : 'text-stone-300'
+          }`}
+        >
+          <CalendarDays className="h-4 w-4" />
+          Planner
         </button>
         <button
           type="button"
@@ -1550,6 +1669,8 @@ export function App() {
         textModel={textModel}
         liveModel={liveModel}
         savedCount={savedDishes.length}
+        adSettings={adSettings}
+        onSaveAds={(nextAds) => setAdSettings(adConfig.set(nextAds))}
         onGoogleSessionChange={(sess) => {
           setGoogleSession(sess);
           storage.setGoogleSession(sess);

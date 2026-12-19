@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   ArrowLeft,
   Bookmark,
   Check,
@@ -25,6 +26,7 @@ import type {
   Dish,
   GroceryItem,
   MacroMode,
+  MacroNutrition,
   SpiceLevel,
 } from '../types/culinary';
 import { getUiStrings, type UiStrings } from '../utils/i18n';
@@ -70,6 +72,7 @@ interface DishDetailCookViewProps {
   recipeLanguage?: AppLanguageCode;
   onOpenSettings: () => void;
   onHistoryEvent?: (eventType: 'step_completed' | 'chef_question', detail?: string) => void;
+  onLogNutrition?: (dish: Dish, macros: MacroNutrition, servings: number) => void;
 }
 
 export function DishDetailCookView({
@@ -98,7 +101,9 @@ export function DishDetailCookView({
   recipeLanguage = 'en',
   onOpenSettings,
   onHistoryEvent,
+  onLogNutrition,
 }: DishDetailCookViewProps) {
+  const [loggedToday, setLoggedToday] = useState(false);
   const ui = uiStrings ?? getUiStrings('en');
   const rUi = recipeUiStrings ?? getUiStrings(recipeLanguage);
   const [translatedDish, setTranslatedDish] = useState<Dish | null>(null);
@@ -370,6 +375,21 @@ export function DishDetailCookView({
             <Heart className={`h-3.5 w-3.5 ${isFavorite ? 'fill-rose-500 text-rose-500' : ''}`} />
             {isFavorite ? 'Saved' : 'Save'}
           </button>
+
+          {onLogNutrition && (
+            <button
+              type="button"
+              onClick={() => {
+                onLogNutrition(activeDish, adapted.macrosPerServing, servings);
+                setLoggedToday(true);
+                window.setTimeout(() => setLoggedToday(false), 2200);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 cursor-pointer"
+            >
+              <Activity className="h-3.5 w-3.5" />
+              {loggedToday ? 'Logged Today ✓' : 'Log Meal Nutrition'}
+            </button>
+          )}
         </div>
       </div>
 

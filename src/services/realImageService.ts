@@ -41,6 +41,14 @@ export const DISH_WIKI_TITLES: Record<string, string> = {
   'gl-na-tacos-pastor': 'Al pastor',
   'gl-sa-ceviche': 'Ceviche',
   'gl-oc-barramundi': 'Barramundi',
+  'in-south-kori-rotti': 'Kori rotti',
+  'in-south-neer-dosa-gojju': 'Neer dosa',
+  'in-north-chana-madra': 'Dham (feast)',
+  'in-east-masor-tenga': 'Assamese cuisine',
+  'in-west-pithla-bhakri': 'Bhakri',
+  'gl-eu-ratatouille': 'Ratatouille',
+  'gl-na-jambalaya': 'Jambalaya',
+  'gl-asia-falafel-bowl': 'Falafel',
 };
 
 export const SCENE_WIKI_TITLES: Record<StepSceneType, string> = {

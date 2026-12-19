@@ -38,3 +38,12 @@ An AI assistant cannot pay the \$25 Play Console developer fee, complete persona
 5. **Enable Hands-Free Auto-Uploads for Future Versions**
    - Create a Play Console Google Cloud Service Account JSON (`PLAY_SERVICE_ACCOUNT_JSON` secret in GitHub Actions).
    - Once set alongside the keystore secrets, `.github/workflows/build-playstore-aab.yml` automatically uploads future tagged releases (`internal` by default, or set repo variable `PLAY_TRACK=production`).
+
+---
+
+## Enabling Live Google AdMob / AdSense Monetization (Optional)
+Earth's Kitchen ships with non-intrusive culinary sponsor banners (`AdBannerSlot.tsx`) and a user **Ad-Free Studio** toggle in **Settings → Culinary Sponsor Banners & Monetization**.
+When you are ready to serve live Google AdMob banners in the Play Store build:
+1. Create an Android app entry in **Google AdMob** (`https://admob.google.com`) and copy your **App ID** (`ca-app-pub-xxxxxxxxxxxxxxxx~yyyyyyyyyy`) + **Banner Ad Unit ID**.
+2. Install `@capacitor-community/admob`, add `<meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="YOUR_ADMOB_APP_ID" />` inside `android/app/src/main/AndroidManifest.xml`, and declare `Contains ads = Yes` + Advertising ID usage in Play Console Data Safety.
+3. Paste your Banner Ad Unit ID or Web AdSense Client ID into **Settings → Publisher AdMob / AdSense Unit IDs**.

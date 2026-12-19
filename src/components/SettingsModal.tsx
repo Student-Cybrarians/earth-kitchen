@@ -24,6 +24,7 @@ import type {
   GoogleAuthSession,
   ResolvedAiCredential,
 } from '../types/auth';
+import type { AdSettings } from '../utils/adConfig';
 
 interface SettingsModalProps {
   open: boolean;
@@ -36,6 +37,8 @@ interface SettingsModalProps {
   textModel: string;
   liveModel: string;
   savedCount: number;
+  adSettings?: AdSettings;
+  onSaveAds?: (next: AdSettings) => void;
   onGoogleSessionChange: (session: GoogleAuthSession | null) => void;
   onOpenUpdates: () => void;
   onSave: (params: {
@@ -58,6 +61,8 @@ export function SettingsModal({
   textModel,
   liveModel,
   savedCount,
+  adSettings,
+  onSaveAds,
   onGoogleSessionChange,
   onOpenUpdates,
   onSave,
@@ -71,6 +76,10 @@ export function SettingsModal({
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState('');
   const [showAdvancedOAuth, setShowAdvancedOAuth] = useState(false);
+  const [adsEnabledInput, setAdsEnabledInput] = useState(adSettings?.adsEnabled ?? true);
+  const [admobUnitInput, setAdmobUnitInput] = useState(adSettings?.admobBannerUnitId ?? '');
+  const [adsenseInput, setAdsenseInput] = useState(adSettings?.adsenseClientId ?? '');
+  const [showAdNetworkIds, setShowAdNetworkIds] = useState(false);
 
   if (!open) return null;
 
@@ -329,6 +338,69 @@ export function SettingsModal({
           </div>
         </div>
 
+        {/* Section 4: Sponsor & Monetization Controls */}
+        <div className="rounded-xl border border-stone-800 bg-stone-950/70 p-4 space-y-2.5 text-xs">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="font-bold text-stone-100">
+                Culinary Sponsor Banners &amp; Monetization
+              </div>
+              <div className="text-[11px] text-stone-400">
+                Toggle non-intrusive kitchen sponsor banners ON or switch to clean Ad-Free Studio.
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={adsEnabledInput}
+              onChange={(e) => setAdsEnabledInput(e.target.checked)}
+              aria-label="Enable Sponsor Banners"
+              className="h-4 w-4 accent-orange-500 cursor-pointer"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowAdNetworkIds((v) => !v)}
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-400 hover:text-stone-200 cursor-pointer"
+          >
+            {showAdNetworkIds ? (
+              <ChevronDown className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5" />
+            )}
+            Publisher AdMob / AdSense Unit IDs (Optional)
+          </button>
+
+          {showAdNetworkIds && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+              <div>
+                <label className="block text-[10px] text-stone-400 mb-1">
+                  Android AdMob Banner Unit ID
+                </label>
+                <input
+                  type="text"
+                  value={admobUnitInput}
+                  onChange={(e) => setAdmobUnitInput(e.target.value)}
+                  placeholder="ca-app-pub-xxxx/yyyy"
+                  className="w-full rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] text-stone-400 mb-1">
+                  Web AdSense Client ID
+                </label>
+                <input
+                  type="text"
+                  value={adsenseInput}
+                  onChange={(e) => setAdsenseInput(e.target.value)}
+                  placeholder="ca-pub-xxxxxxxxxxxxxxxx"
+                  className="w-full rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100"
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
         <div className="rounded-xl border border-stone-800 bg-stone-950/70 p-3 space-y-2 text-xs text-stone-300">
           <div className="flex items-center gap-2 font-bold text-stone-100">
             <Smartphone className="h-4 w-4 text-emerald-400" />
@@ -375,6 +447,11 @@ export function SettingsModal({
                 authPreference: prefInput,
                 textModel: textModelInput,
                 liveModel: liveModelInput,
+              });
+              onSaveAds?.({
+                adsEnabled: adsEnabledInput,
+                admobBannerUnitId: admobUnitInput,
+                adsenseClientId: adsenseInput,
               });
               onClose();
             }}
